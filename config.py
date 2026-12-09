@@ -1,123 +1,133 @@
-# config.py — Pusat pengaturanan botan di project456
-# File inian bacaan .env danan validasian semuaan settingan
-# biaran nggakan adaan yangan kosong atauan salah format
+# config.py — Pusat pengaturan bot project456
+# Baca .env, validasi, dan sediakan CONFIG buat semua skrip lain.
 
 import os
 import logging
 import sys
-from datetime import datetime
-from typing import Dict, List, Optional
 from dataclasses import dataclass, field
-
-# --- Logging Setup ---
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s | %(levelname)s | %(name)s | %(message)s',
-    handlers=[
-        logging.FileHandler('bot.log', mode='a')
-    ]
-)
-logger = logging.getLogger('Config')
+from typing import List
 
 from dotenv import load_dotenv
+
 load_dotenv()
+
+logger = logging.getLogger('Config')
+
+
+# --- Helper konversi (HARUS di atas pemakaiannya) ---
+def _int(value: str, default: int = 0) -> int:
+    try:
+        return int(str(value).strip()) if value and str(value).strip() else default
+    except (ValueError, TypeError):
+        return default
+
+def _bool(value: str, default: bool = True) -> bool:
+    if not value:
+        return default
+    return str(value).strip().lower() in ('true', '1', 'ya', 'yes', 'on')
+
+def _list(value: str, sep: str = ',', default: List[str] = None) -> List[str]:
+    """Pecah string jadi list. sep=',' buat keyword/hashtag, sep='|' buat varian komentar."""
+    if not value or not value.strip():
+        return default if default is not None else []
+    return [item.strip() for item in value.split(sep) if item.strip()]
 
 
 @dataclass
 class BotConfig:
-    """Classan pusatuan semuaan pengaturanan botan.
-    सभी values-nyaan ditarikandan .env.
-    """
+    """Semua settingan bot, ditarik dari .env."""
 
-    # --- Auth & Account ---
+    # --- Auth & Session ---
     TIKTOK_USER: str = os.getenv('TIKTOK_USER', '')
     TIKTOK_PASS: str = os.getenv('TIKTOK_PASS', '')
-    TWOFA_SECRET: str = os.getenv('TIKTOK_TWOFA_SECRET', '')
     SESSION_FILE: str = os.getenv('SESSION_FILE', 'session/cookies.json')
-    TOKEN_FILE: str = os.getenv('TOKEN_FILE', 'session/token.json')
-    
-    # --- Bot Behavior ---
-    IS_DEVELOPMENT: bool = os.getenv('ENVIRONMENT', 'production') == 'development'
-    DAILY_LIMIT: int = _int(os.getenv('DAILY_LIMIT', 25))
-    HEADLESS: bool = os.getenv('HEADLESS', 'true').lower() == 'true'
+
+    # --- Targeting ---
+    KEYWORDS: List[str] = field(default_factory=lambda: _list(os.getenv('KEYWORDS', ''), sep=','))
+    HASHTAGS: List[str] = field(default_factory=lambda: _list(os.getenv('HASHTAGS', ''), sep=','))
+    FORBIDDEN_WORDS: List[str] = field(default_factory=lambda: _list(os.getenv('FORBIDDEN_WORDS', ''), sep=','))
+
+    # --- Komentar ---
+    # Dipisah pakai | (BUKAN koma) biar koma di dalam varian nggak kepotong
+    COMMENT_VARIANTS: List[str] = field(default_factory=lambda: _list(os.getenv('COMMENT_VARIANTS', ''), sep='|'))
+
+    # --- Limit & Timing (menit/detik sesuai nama) ---
+    DAILY_LIMIT: int = field(default_factory=lambda: _int(os.getenv('DAILY_LIMIT', 25), 25))
+    MAX_COMMENTS_PER_WINDOW: int = field(default_factory=lambda: _int(os.getenv('MAX_COMMENTS_PER_WINDOW', 6), 6))
+    MIN_DELAY: int = field(default_factory=lambda: _int(os.getenv('MIN_DELAY', 120), 120))
+    MAX_DELAY: int = field(default_factory=lambda: _int(os.getenv('MAX_DELAY', 300), 300))
+    WATCH_SECONDS_MIN: int = field(default_factory=lambda: _int(os.getenv('WATCH_SECONDS_MIN', 4), 4))
+    WATCH_SECONDS_MAX: int = field(default_factory=lambda: _int(os.getenv('WATCH_SECONDS_MAX', 9), 9))
+    COOLDOWN_ON_FAIL: int = field(default_factory=lambda: _int(os.getenv('COOLDOWN_ON_FAIL', 2700), 2700))
+
+    # --- Window jadwal aktif (WIB), format "HH:MM-HH:MM" dipisah koma ---
+    ACTIVE_WINDOWS: List[str] = field(default_factory=lambda: _list(
+        os.getenv('ACTIVE_WINDOWS', '00:30-05:00,11:30-13:00,18:30-20:00,21:30-23:30'), sep=','))
+
+    # --- Path & File ---
     DB_PATH: str = os.getenv('DB_PATH', 'database/bot.db')
-    LOG_FILE: str = os.getenv('LOG_FILE', 'logs/bot.log')
-    
-    # --- Targeting & Keywords ---
-    KEYWORDS: List[str] = _list(os.getenv('KEYWORDS', ''))
-    FORBIDDEN_WORDS: List[str] = _list(os.getenv('FORBIDDEN_WORDS', ''))
-    MIN_LIKE_COUNT: int = _int(os.getenv('MIN_LIKE_COUNT', 100))  # Video min like
-    MAX_LIKE_COUNT: int = _int(os.getenv('MAX_LIKE_COUNT', 10000))
-    MAX_REPLY_COUNT: int = _int(os.getenv('MAX_REPLY_COUNT', 20))  # Max komentar per video
-    MAX_FOLLOWERS_COUNT: int = _int(os.getenv('MAX_FOLLOWERS_COUNT', 50000))
-    
-    # --- Comment Variants ---
-    COMMENT_VARIANTS: List[str] = _list(os.getenv('COMMENT_VARIANTS', ''))
-    PRIMARY_COMMENT: str = os.getenv('PRIMARY_COMMENT', '')
-    PRIMARY_REPLY: str = os.getenv('PRIMARY_REPLY', '')
-    
-    # --- Delay & Timing ---
-    MIN_DELAY: int = _int(os.getenv('MIN_DELAY', 120))     # 2 menit
-    MAX_DELAY: int = _.int(os.getenv('MAX_DELAY', 300))     # 5 menit
-    CYCLE_TIME: int = _int(os.getenv('CYCLE_TIME', 600))     # Scan interval (10 min)
-    SLEEP_DURATION: int = _int(os.getenv('SLEEP_DURATION', 1800)) # 30 min
-    
-    # --- Scheduler ---
-    START_TIME: str = os.getenv('AUTOPROCESS_TIME', '08:00')
-    END_TIME: str = os.getenv('AUTO_SLEEP', '22:00')
-    AUTO_PROCESS: bool = os.getenv('AUTO_PROCESS', 'true').lower() == 'true'
-    SCAN_MODE: bool = os.getenv('SCAN_MODE', 'true').lower() == 'true'
-    AUTO_RESTART: bool = os.getenv('AUTO_RESTART', 'true').lower() == 'true'
-    
-    # --- WhatsApp Link (Optional for comments) ---
-    WA_LINK: str = os.getenv('WA_LINK', '')
-    
-    # --- Advanced Detection Evasion ---
-    RANDOM_USER_AGENT: bool = os.getenv('RANDOM_USER_AGENT', 'true')..lower() == 'true'
-    USE_PROXY: bool = os.getenv('USE_PROXY', 'false').lower() == 'true'
-    PROXY_LIST: List[str] = _list(os.getenv('PROXY_LIST', ''))
-    
-    # --- Account Management ---
-    MAX_ACCOUNTS: int = _int(os.getenv('MAX_ACCOUNTS', 1))
-    MAX_CCS_PER_ACCOUNT: int = _int(os.getenv('MAX_CCS_PER_ACCOUNT', 15))
+    LOG_FILE: str = os.getenv('LOG_FILE', 'bot_activity.log')
+    HEADLESS: bool = field(default_factory=lambda: _bool(os.getenv('HEADLESS', 'true'), True))
+
+    # --- Anti-deteksi ---
+    RANDOM_USER_AGENT: bool = field(default_factory=lambda: _bool(os.getenv('RANDOM_USER_AGENT', 'true'), True))
+    USE_PROXY: bool = field(default_factory=lambda: _bool(os.getenv('USE_PROXY', 'false'), False))
+    PROXY_LIST: List[str] = field(default_factory=lambda: _list(os.getenv('PROXY_LIST', ''), sep=','))
+
+    # --- Notifikasi (opsional, kosong = mati) ---
+    NOTIFY_URL: str = os.getenv('NOTIFY_URL', '')
+
+    def windows_parsed(self):
+        """Ubah ACTIVE_WINDOWS jadi list tuple (start_mins, end_mins) dalam menit."""
+        result = []
+        for w in self.ACTIVE_WINDOWS:
+            try:
+                start, end = w.split('-')
+                sh, sm = start.split(':')
+                eh, em = end.split(':')
+                result.append((int(sh) * 60 + int(sm), int(eh) * 60 + int(em)))
+            except (ValueError, AttributeError):
+                logger.warning(f"⚠️ Window jadwal format salah, dilewati: {w!r}")
+        return result
 
 
-# --- Helper for type conversion ---
-def _int(value: str, default: int = 0) -> int:
-    try:
-        return int(value) if value else default
-    except ValueError:
-        return default
-
-def _list(value: str, default: list = []) -> List:
-    if not value:
-        return default
-    return [item.strip() for item in value.split(';') if item.strip()]
-
-
-# --- The Actual Config Object (Singleton) ---
+# --- Singleton ---
 CONFIG = BotConfig()
 
-def validate_config():
-    """Cek kelengkapanan configan biaran nggak adaan yangan kosongan."""
+
+def validate_config() -> bool:
+    """Cek config. Return True/False — TIDAK exit, biar main.py yang mutusin."""
     errors = []
-    missing = []
-    
-    if not CONFIG.TIKTOK_USER:
-        errors.append("TIKTOK_USER is empty")
-    if not CONFIG.TIKTOK_PASS:
-        errors.append("TIKTOK_PASS is empty")
+    warnings = []
+
     if not CONFIG.COMMENT_VARIANTS:
-        errors.append("COMMENT_VARIANTS is empty")
-    if not CONFIG.PRIMARY_COMMENT:
-        errors.append("PRIMARY_COMMENT is empty")
-    
+        errors.append("COMMENT_VARIANTS kosong di .env")
+    if not CONFIG.KEYWORDS and not CONFIG.HASHTAGS:
+        errors.append("KEYWORDS dan HASHTAGS dua-duanya kosong — bot nggak tau mau nyari apa")
+    if not CONFIG.SESSION_FILE or not os.path.exists(CONFIG.SESSION_FILE):
+        warnings.append(f"Session file '{CONFIG.SESSION_FILE}' belum ada — login manual dulu buat export cookies")
+    if CONFIG.MIN_DELAY >= CONFIG.MAX_DELAY:
+        errors.append(f"MIN_DELAY ({CONFIG.MIN_DELAY}) harus lebih kecil dari MAX_DELAY ({CONFIG.MAX_DELAY})")
+    if CONFIG.DAILY_LIMIT < 1:
+        errors.append("DAILY_LIMIT harus minimal 1")
+    if not CONFIG.windows_parsed():
+        errors.append("ACTIVE_WINDOWS kosong atau semua formatnya salah")
+
+    for w in warnings:
+        logger.warning(f"⚠️ {w}")
     if errors:
-        logger.error(f"❌ CONFIG VALIDATION FAILED: {', '.join(errors)}")
-        sys.exit(1)
-    
-    logger.info("✅ Config validated: All required fields are set.")
+        for e in errors:
+            logger.error(f"❌ CONFIG: {e}")
+        return False
+
+    logger.info(
+        f"✅ Config OK: {len(CONFIG.KEYWORDS)} keyword, {len(CONFIG.HASHTAGS)} hashtag, "
+        f"{len(CONFIG.COMMENT_VARIANTS)} varian komentar, limit {CONFIG.DAILY_LIMIT}/hari, "
+        f"{len(CONFIG.windows_parsed())} window aktif"
+    )
+    return True
 
 
-# --- Run validation on import ---
+# Validasi jalan saat import, TAPI nggak bunuhin proses —
+# main.py yang manggil validate_config() dan mutusin restart atau nggak.
 validate_config()
