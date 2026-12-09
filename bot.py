@@ -9,7 +9,7 @@ from config import CONFIG
 from database import Database, today_wib
 from scheduler import BotScheduler
 from tiktok_stealth import TikTokStealth
-from utils import human_delay, human_scroll, load_variants, pick_variant
+from utils import human_delay, pick_variant
 
 logger = logging.getLogger('TikTokBot')
 
@@ -24,6 +24,7 @@ class TikTokBot:
         self.max_delay = CONFIG.MAX_DELAY
         self.db = Database(CONFIG.DB_PATH)
         self.stealth = TikTokStealth(os.path.dirname(CONFIG.SESSION_FILE) or 'session')
+        self.scheduler = BotScheduler()
         self.last_variant = None
         self.consecutive_failures = 0
         self._stop = False
