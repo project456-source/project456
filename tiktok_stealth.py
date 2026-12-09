@@ -118,10 +118,10 @@ class TikTokStealth:
             logger.error(f"Search '{keyword}' gagal: {e}")
         return found[:max_videos]
 
-    async def open_video(self, video_id):
-        url = f"https://www.tiktok.com/@user/video/{video_id}"
-        await self.page.goto(url, wait_until='domcontentloaded', timeout=45000)
-        await self.page.wait_for_timeout(random.randint(2000, 4000))
+   async def open_video(self, video_id):
+       url = f"https://www.tiktok.com/video/{video_id}"
+       await self.page.goto(url, wait_until='domcontentloaded', timeout=45000)
+       await self.page.wait_for_timeout(random.randint(2000, 4000))
 
     async def watch_and_scroll(self):
         """Nonton dulu bentar + scroll — perilaku manusia sebelum komen."""
@@ -139,7 +139,7 @@ class TikTokStealth:
             await box.click(timeout=10000)
             await self.page.wait_for_timeout(random.randint(400, 900))
             # ketik per karakter dengan kecepatan acak — bukan paste instan
-            await box.type(text, delay=random.randint(40, 110))
+            await box.press_sequentially(text, delay=random.randint(40, 110))
             await self.page.wait_for_timeout(random.randint(600, 1400))
             btn = self.page.locator(
                 'button[data-e2e="comment-post-button"]'
