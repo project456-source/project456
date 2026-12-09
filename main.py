@@ -28,7 +28,7 @@ def _extract_deb(data, dest):
                     tf.extractall(dest, filter="data")
                 except TypeError:
                     tf.extractall(dest)
- def ensure_system_libs():
+def ensure_system_libs():
     """Download .deb library Chromium dari repo Debian tanpa root.
     URL presisi dari daftar file resmi (Packages.gz), file divalidasi sebelum extract."""
     import gzip, tarfile, urllib.request, shutil
