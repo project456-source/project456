@@ -1,5 +1,10 @@
 .env
-session/
+session/browser_profile/
+bot.db
 database/
 *.log
+*.db-wal
+*.db-shm
 __pycache__/
+*.pyc
+cookies_raw.json
