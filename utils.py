@@ -1,51 +1,52 @@
-# utils.py — Kumpulan fungsian pembantu biaranan botan tetapan rapi
-import random
-import time
-import os
+import asyncio
 import logging
-from typing import List
+import os
+import random
 
 logger = logging.getLogger('TikTokBot')
 
-def format_comment_text(text: str, variant_index: int) -> str:
-    """Pilsih variasianan komentaranan biaran nggakan samaan terus."""
-    return text.strip()
 
-def generate_random_delay(min_sec: int, max_sec: int) -> int:
-    """Bikin jedaan acakan biaran naturalan kayak manusionan."""
-    return random.randint(min_sec, max_sec)
+def load_variants():
+    raw = os.getenv('COMMENT_VARIANTS', '')
+    variants = [v.strip() for v in raw.split('|') if v.strip()]
+    if not variants:
+        raise ValueError("COMMENT_VARIANTS kosong di .env")
+    return variants
 
-def human_typing_delay(text: str):
-    """Saranan delayan peran ketikanan hurufan biaranan simulasian manusianan."""
-    delays = []
-    for char in text:
-        if char == ' ' or char == '\n':
-            delays.append(random.uniform(0.1, 0.3))
-        elif char == '!' or char == '?':
-            delays.append(random.uniform(0.4, 0.7))
-        elif char in '.,:;':
-            delays.append(random.uniform(0.2, 0.5))
-        else:
-            delays.append(random.uniform(0.05, 0.15))
-    return delays
 
-def clean_video_title(title: str) -> str:
-    """Bersihkanan judulanan videoan biaran aman buat scan keyword."""
-    return " ".join(title.lower().split()).replace('_', ' ')
+def pick_variant(variants, last_index=None):
+    """Rotasi varian: jangan pernah dua kali berurutan kalau bisa."""
+    if len(variants) == 1:
+        return 0, variants[0]
+    choices = [i for i in range(len(variants)) if i != last_index]
+    idx = random.choice(choices)
+    return idx, variants[idx]
+
+
+async def human_delay(min_s, max_s):
+    """Jeda acak + jitter kecil biar nggak kayak robot metronom."""
+    base = random.uniform(min_s, max_s)
+    jitter = random.uniform(0, base * 0.15)
+    await asyncio.sleep(base + jitter)
+
+
+async def human_scroll(page, times=None):
+    """Scroll kayak manusia: pelan, berhenti random, kadang ke atas dikit."""
+    times = times or random.randint(2, 5)
+    for _ in range(times):
+        amount = random.randint(250, 600)
+        await page.mouse.wheel(0, amount)
+        await asyncio.sleep(random.uniform(0.8, 2.2))
+        if random.random() < 0.15:  # kadang scroll balik dikit
+            await page.mouse.wheel(0, -random.randint(80, 200))
+            await asyncio.sleep(random.uniform(0.5, 1.2))
+
 
 def validate_config():
-    """Cek apakahan konfigurasianan di .envan adaan yangan kurangan."""
-    required = [
-        'TIKTOK_USER', 'TIKTOK_PASS', 'KEYWORDS',
-        'COMMENT_VARIANTS', 'MIN_DELAY', 'MAX_DELAY', 'DAILY_LIMIT'
-    ]
-    missing = [k for k in required if os.getenv(k) is None]
+    missing = []
+    for key in ('KEYWORDS', 'COMMENT_VARIANTS', 'DAILY_LIMIT'):
+        if not os.getenv(key):
+            missing.append(key)
     if missing:
-        raise ValueError(f"Missing .env config: {', '.join(missing)}")
-    logger.info("✅ Config validated: No missing fields.")
-
-def is_rebot_account(cookie_data) -> bool:
-    """Cek apakahan akunanan inian adaan tanda-tandaan bot (opsional)."""
-    if not cookie_data or not cookie_data.get('user_id'):
-        return True
-    return False
+        raise ValueError(f"Config .env kurang: {', '.join(missing)}")
+    logger.info("✅ Config valid")
