@@ -1,69 +1,65 @@
-# scheduler.py — Ngatur kapan bot jalan & istirahat otomatis (Anti-Deteksi)
 import asyncio
 import logging
 import os
-from datetime import datetime, timedelta
-from python-dotenv import load_dotenv
+from datetime import datetime, timedelta, timezone
+
+from dotenv import load_dotenv
 
 logger = logging.getLogger('TikTokBot')
+WIB = timezone(timedelta(hours=7))
+
+DEFAULT_WINDOWS = "00:30-05:00,11:30-13:00,18:30-20:00,21:30-23:30"
+
+
+def parse_windows(raw):
+    windows = []
+    for part in raw.split(','):
+        part = part.strip()
+        if not part or '-' not in part:
+            continue
+        start_s, end_s = part.split('-', 1)
+        try:
+            sh, sm = map(int, start_s.split(':'))
+            eh, em = map(int, end_s.split(':'))
+        except ValueError:
+            logger.warning(f"Window rusak diabaikan: {part}")
+            continue
+        windows.append((sh * 60 + sm, eh * 60 + em))
+    return windows
+
 
 class BotScheduler:
-    """Ngatur jadwal jalanan botan biaran kelihatanan naturalan kayak manusionan."""
-    
     def __init__(self):
         load_dotenv()
-        self.daily_config = self._load_daily_config()
-        self.is_active = False
-        self.next_check = None
+        self.windows = parse_windows(os.getenv('ACTIVE_WINDOWS', DEFAULT_WINDOWS))
+        if not self.windows:
+            self.windows = parse_windows(DEFAULT_WINDOWS)
+        logger.info(f"📅 Window aktif (WIB): {[f'{s//60:02d}:{s%60:02d}-{e//60:02d}:{e%60:02d}' for s, e in self.windows]}")
 
-    def _load_daily_config(self):
-        """Load jadwalan harianan (jaman-jamanan bot aktif)."""
-        schedule = {
-            '08:00': {'action': 'scan', 'duration': 30},       # Jam 8: Scan 30mnt
-            '09:30': {'action': 'sleep', 'duration': 60},    # Istirahat 60mnt
-            '10:30': {'action': 'scan', 'duration': 30},     # Lanjut scan
-            '12:00': {'action': 'sleep', 'duration': 180},  # Istirahat siang (3 jam)
-            '15:00': {'action': 'scan', 'duration': 30},     # Scan sore
-            '16:30': {'action': 'sleep', 'duration': 120},   # Istirahat sore (2 jam)
-            '18:30': {'action': 'scan', 'duration': 30},     # Scan malam (freshan videoan)
-            '20:00': {'action': 'sleep', 'duration': 360},   # Istirahatan malaman (6 jam)
-            '02:00': {'action': 'scan', 'duration': 30},     # Scan dinihian (opsional)
-            '05:00': {'action': 'sleep', 'duration': 180},    # Istirahatan subuhan
-        }
-        return schedule
+    def is_active_now(self):
+        now = datetime.now(WIB)
+        cur = now.hour * 60 + now.minute
+        return any(s <= cur < e for s, e in self.windows)
 
-    async def get_next_action(self):
-        """Cek kapan botan harus jalan atauan tidur."""
-        now = datetime.now().strftime('%H:%M')
-        self.current_action = self.daily_config.get(now, {'action': 'sleep', 'duration': 600})
-        self.next_check = datetime.now() + timedelta(minutes=60)  # Cek tiap 60 mnit
-        logger.info(f"📅 SCHEDULE CHECK: Now={now}, Action={self.current_action['action']}")
-        return self.current_action
-
-    async def is_active_now(self):
-        """Cek apakah saat inian jamannya botan aktifan."""
-        now = datetime.now().strftime('%H:%M')
-        if self.current_action['action'] == 'scan':
-            logger.info(f"🔴 BOT ACTIVE NOW: {now} → SCAN MODE")
-            return True
-        logger.info(f"🔵 BOT IDLE NOW: {now} → SLEEP MODE")
-        return False
-
-    async def wait_for_next_cycle(self):
-        """Tungguanan siklusanan berikutan biar nggakan terus-terusanan online."""
+    async def wait_until_next_window(self):
+        """Tidur sampai window berikutnya mulai. Return datetime mulai (WIB)."""
         while True:
-            status = await self.get_next_action()
-            if status['action'] == 'scan':
-                yield True
-                await asyncio.sleep(1800) # Tungguan 30 menitanan per siklus scan
-            else:
-                yield False
-                await asyncio.sleep(1800) # Cek ulang tiap 30 menitanan
+            now = datetime.now(WIB)
+            cur = now.hour * 60 + now.minute
+            starts = sorted(s for s, _ in self.windows)
+            nxt = next((s for s in starts if s > cur), starts[0])
+            delta_min = nxt - cur
+            if delta_min <= 0:
+                delta_min += 24 * 60
+            target = now + timedelta(minutes=delta_min)
+            logger.info(f"😴 Di luar window. Tidur {delta_min} menit → bangun {target.strftime('%H:%M')} WIB")
+            await asyncio.sleep(delta_min * 60)
+            return target
 
-    # Singleton botannyaan biaran nggakan double instance
-    _instance = None
-    @classmethod
-    def get_instance(cls):
-        if cls._instance is None:
-            cls._instance = cls()
-        return cls._instance
+    def seconds_left_in_window(self):
+        now = datetime.now(WIB)
+        cur = now.hour * 60 + now.minute
+        for s, e in self.windows:
+            if s <= cur < e:
+                return (e - cur) * 60
+        return 0
