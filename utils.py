@@ -5,15 +5,6 @@ import random
 
 logger = logging.getLogger('TikTokBot')
 
-
-def load_variants():
-    raw = os.getenv('COMMENT_VARIANTS', '')
-    variants = [v.strip() for v in raw.split('|') if v.strip()]
-    if not variants:
-        raise ValueError("COMMENT_VARIANTS kosong di .env")
-    return variants
-
-
 def pick_variant(variants, last_index=None):
     """Rotasi varian: jangan pernah dua kali berurutan kalau bisa."""
     if len(variants) == 1:
@@ -40,13 +31,3 @@ async def human_scroll(page, times=None):
         if random.random() < 0.15:  # kadang scroll balik dikit
             await page.mouse.wheel(0, -random.randint(80, 200))
             await asyncio.sleep(random.uniform(0.5, 1.2))
-
-
-def validate_config():
-    missing = []
-    for key in ('KEYWORDS', 'COMMENT_VARIANTS', 'DAILY_LIMIT'):
-        if not os.getenv(key):
-            missing.append(key)
-    if missing:
-        raise ValueError(f"Config .env kurang: {', '.join(missing)}")
-    logger.info("✅ Config valid")
