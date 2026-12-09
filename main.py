@@ -15,31 +15,31 @@ LIB_PATH = os.path.join(LIB_DIR, "usr", "lib", "x86_64-linux-gnu")
 PKGS = [
     ("n/nspr", "libnspr4"), ("n/nss", "libnss3"), ("a/alsa-lib", "libasound2"),
     ("a/atk1.0", "libatk1.0-0"), ("a/at-spi2-core", "libatk-bridge2.0-0"),
-    ("c/cups", "libcups2"), ("l/libdrm", "libdrm2"), ("m/mesa", "libgbm1"),
-    ("l/libxkbcommon", "libxkbcommon0"), ("l/libxcomposite", "libxcomposite1"),
-    ("l/libxdamage", "libxdamage1"), ("l/libxfixes", "libxfixes3"),
-    ("l/libxrandr", "libxrandr2"), ("p/pango1.0", "libpango-1.0-0"),
+    ("c/cups", "libcups2"), ("d/libdrm", "libdrm2"), ("m/mesa", "libgbm1"),
+    ("x/libxkbcommon", "libxkbcommon0"), ("x/libxcomposite", "libxcomposite1"),
+    ("x/libxdamage", "libxdamage1"), ("x/libxfixes", "libxfixes3"),
+    ("x/libxrandr", "libxrandr2"), ("p/pango1.0", "libpango-1.0-0"),
     ("c/cairo", "libcairo2"), ("g/glib2.0", "libglib2.0-0"),
     ("d/dbus", "libdbus-1-3"), ("e/expat", "libexpat1"),
-    ("l/libxcb", "libxcb1"), ("l/libx11", "libx11-6"),
-    ("l/libxext", "libxext6"), ("l/libx11-xcb", "libx11-xcb1"),
-    ("l/libxcb-dri3", "libxcb-dri3-0"), ("l/libxcb-shm", "libxcb-shm0"),
-    ("l/libxshmfence", "libxshmfence1"), ("l/libxcb-render", "libxcb-render0"),
-    ("l/libxcb-shape", "libxcb-shape0"), ("l/libxcb-sync", "libxcb-sync1"),
-    ("l/libxcb-present", "libxcb-present0"), ("l/libxcb-randr", "libxcb-randr0"),
-    ("l/libxcb-xfixes", "libxcb-xfixes0"), ("l/libxcb-damage", "libxcb-damage0"),
+    ("x/libxcb", "libxcb1"), ("x/libx11", "libx11-6"),
+    ("x/libxext", "libxext6"), ("x/libx11", "libx11-xcb1"),
+    ("x/libxcb", "libxcb-dri3-0"), ("x/libxcb", "libxcb-shm0"),
+    ("x/libxshmfence", "libxshmfence1"), ("x/libxcb", "libxcb-render0"),
+    ("x/libxcb", "libxcb-shape0"), ("x/libxcb", "libxcb-sync1"),
+    ("x/libxcb", "libxcb-present0"), ("x/libxcb", "libxcb-randr0"),
+    ("x/libxcb", "libxcb-xfixes0"), ("x/libxcb", "libxcb-damage0"),
     ("p/pango1.0", "libpangocairo-1.0-0"), ("p/pango1.0", "libpangoft2-1.0-0"),
     ("c/cairo", "libcairo-gobject2"), ("g/graphite2", "libgraphite2-3"),
     ("h/harfbuzz", "libharfbuzz0b"), ("f/freetype", "libfreetype6"),
     ("f/fontconfig", "libfontconfig1"), ("p/pixman", "libpixman-1-0"),
-    ("l/libpng1.6", "libpng16-16"), ("f/fribidi", "libfribidi0"),
+    ("p/libpng1.6", "libpng16-16"), ("f/fribidi", "libfribidi0"),
     ("l/libthai", "libthai0"), ("l/libdatrie", "libdatrie1"),
     ("b/bzip2", "libbz2-1.0"), ("p/pcre2", "libpcre2-8-0"),
     ("l/libselinux", "libselinux1"), ("l/liblz4", "liblz4-1"),
     ("l/libzstd", "libzstd1"), ("s/sqlite3", "libsqlite3-0"),
     ("l/libcap", "libcap2"), ("s/systemd", "libsystemd0"),
     ("l/libgcrypt", "libgcrypt20"), ("l/libgpg-error", "libgpg-error0"),
-    ("x/xz", "liblzma5"), ("l/libffi", "libffi8"),
+    ("x/xz", "liblzma5"), ("f/libffi", "libffi8"),
 ]
 
 def _extract_deb(data, dest):
@@ -59,8 +59,8 @@ def _extract_deb(data, dest):
                     tf.extractall(dest)
 
 def ensure_system_libs():
-    if os.path.exists(os.path.join(LIB_PATH, "libnspr4.so")):
-        return  # udah kepasang, skip
+    if os.path.exists(os.path.join(LIB_PATH, "libx11-6.so")):
+        return  # udah lengkap, skip
     print("🔧 Library sistem belum ada — download .deb dari Debian...", flush=True)
     os.makedirs(LIB_DIR, exist_ok=True)
     ok, fail = 0, 0
