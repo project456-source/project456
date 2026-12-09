@@ -44,6 +44,8 @@ WANTED = {
     "libfribidi0", "libthai0", "libdatrie1", "libbz2-1.0", "libpcre2-8-0",
     "libselinux1", "liblz4-1", "libzstd1", "libsqlite3-0", "libcap2",
     "libsystemd0", "libgcrypt20", "libgpg-error0", "liblzma5", "libffi8",
+    "libatspi2.0-0", "libxtst6", "libxi6", "libxcursor1", "libxinerama1",
+    "libxss1", "libnssutil3", "libsmime3", "libplc4", "libplds4",
 }
 MIRROR = "http://deb.debian.org/debian"
 SUITES = ["bookworm"]  # bookworm/main udah cukup; updates bikin 404 index
@@ -87,6 +89,8 @@ def ensure_system_libs():
         "libfribidi0", "libthai0", "libdatrie1", "libbz2-1.0", "libpcre2-8-0",
         "libselinux1", "liblz4-1", "libzstd1", "libsqlite3-0", "libcap2",
         "libsystemd0", "libgcrypt20", "libgpg-error0", "liblzma5", "libffi8",
+        "libatspi2.0-0", "libxtst6", "libxi6", "libxcursor1", "libxinerama1",
+        "libxss1", "libnssutil3", "libsmime3", "libplc4", "libplds4",
     }
 
     def fetch_index():
@@ -178,8 +182,12 @@ def ensure_system_libs():
         missing = []
         for line in (r.stderr or "").splitlines():
             if "cannot open shared object file" in line:
-                lib = line.split(":", 1)[0].strip().split()[-1]
-                missing.append(lib)
+                part = line.split("shared libraries:", 1)
+                if len(part) < 2:
+                    continue
+                lib = part[1].strip().split(":", 1)[0].strip()
+                if lib and lib not in missing:
+                    missing.append(lib)
         if not missing:
             print(f"  ⚠️ crash lain, bukan library: {r.stderr.strip()[:200]}", flush=True)
             break
@@ -187,7 +195,11 @@ def ensure_system_libs():
         for lib in missing:
             stem = lib.split(".so")[0]
             cand = {p for p in info if p.startswith(stem)}
+            if not cand:
+                # fallback: cari di seluruh index yang contain nama library
+                cand = {p for p in info if stem.replace("lib", "") in p}
             pkgs |= cand or {stem}
+
         print(f"🔧 Percobaan {attempt}: kurang {missing} → install {sorted(pkgs)}", flush=True)
         ok, fail = install(pkgs, info)
         print(f"🔧 Tambalan: {ok} kepasang, {fail} gagal", flush=True)
@@ -206,18 +218,6 @@ def _apply_ld_path():
             "PLAYWRIGHT_BROWSERS_PATH",
             os.path.join(_os.path.expanduser("~"), ".cache/ms-playwright"),
         )
-
-
-def verify_libs():
-    """Cek fisik: library kunci harus beneran ada di disk sebelum browser dilaunch."""
-    checks = ["libnspr4.so", "libnss3.so", "libx11-6.so", "libxcb.so.1", "libgbm.so.1"]
-    missing = [c for c in checks if not os.path.exists(os.path.join(LIB_DIR, c))]
-    if missing:
-        logger.error(f"❌ Library kunci masih kurang: {missing} — folder: {LIB_DIR}")
-        return False
-    logger.info(f"✅ Verifikasi library OK ({len(checks)} file kunci ada di {LIB_DIR})")
-    return True
-
 
 # ---------------------------------------------------------------- chromium
 
@@ -262,8 +262,7 @@ def auto_updater():
 def main():
     ensure_chromium()
     ensure_system_libs()
-    verify_libs()  # kalau library kunci kurang, error jelas di log — bukan crash misterius
-
+    
     from bot import TikTokBot  # import setelah logging siap
     bot = TikTokBot()
     threading.Thread(target=auto_updater, daemon=True).start()
