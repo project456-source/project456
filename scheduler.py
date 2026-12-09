@@ -3,7 +3,7 @@ import logging
 import os
 from datetime import datetime, timedelta, timezone
 
-from dotenv import load_dotenv
+from config import CONFIG
 
 logger = logging.getLogger('TikTokBot')
 WIB = timezone(timedelta(hours=7))
@@ -30,8 +30,7 @@ def parse_windows(raw):
 
 class BotScheduler:
     def __init__(self):
-        load_dotenv()
-        self.windows = parse_windows(os.getenv('ACTIVE_WINDOWS', DEFAULT_WINDOWS))
+        self.windows = CONFIG.windows_parsed()
         if not self.windows:
             self.windows = parse_windows(DEFAULT_WINDOWS)
         logger.info(f"📅 Window aktif (WIB): {[f'{s//60:02d}:{s%60:02d}-{e//60:02d}:{e%60:02d}' for s, e in self.windows]}")
