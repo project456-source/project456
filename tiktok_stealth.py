@@ -81,6 +81,16 @@ class TikTokStealth:
                   '--disable-gpu', '--memory-pressure-off'],
         )
         self.page = await self.context.new_page()
+        # inject cookies hasil export browser lokal
+        if os.path.exists(self.cookies_path):
+            try:
+                with open(self.cookies_path) as f:
+                    cookies = json.load(f)
+                if cookies:
+                    await self.context.add_cookies(cookies)
+                    logger.info(f"🍪 {len(cookies)} cookies diinject ke browser")
+            except (json.JSONDecodeError, OSError) as e:
+                logger.error(f"Gagal inject cookies: {e}")
 
     async def stop(self):
         await self.save_session()
