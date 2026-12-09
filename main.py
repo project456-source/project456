@@ -106,9 +106,30 @@ def ensure_system_libs():
                 continue
             with open(dest, "wb") as f:
                 f.write(blob)
-            with tarfile.open(dest) as tf:
-                tf.extractall(path=libs_dir)
-            os.remove(dest)  # hemat disk: .deb udah nggak dipakai setelah extract
+            # .deb = arsip ar; ambil member data.tar.* terus extract
+            import io
+            done = False
+            with open(dest, "rb") as f:
+                f.read(8)  # magic "!<arch>\n"
+                while True:
+                    header = f.read(60)
+                    if len(header) < 60:
+                        break
+                    name = header[0:16].decode("ascii", "replace").strip()
+                    size = int(header[48:58].decode("ascii").strip())
+                    data = f.read(size)
+                    if size % 2:
+                        f.read(1)  # padding genap
+                    if name.startswith("data.tar"):
+                        with tarfile.open(fileobj=io.BytesIO(data)) as tf:
+                            tf.extractall(path=libs_dir)
+                        done = True
+                        break
+            if not done:
+                print(f"  ⚠️ {name:22s}: data.tar nggak ketemu di dalam .deb", flush=True)
+                fail += 1
+                continue
+            os.remove(dest)  # hemat disk
             ok += 1
         except Exception as e:
             fail += 1
