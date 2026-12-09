@@ -1,51 +1,70 @@
-import sqlite3
+import logging
 import os
-from datetime import datetime, timedelta
+import sqlite3
+from datetime import datetime, timedelta, timezone
 
-class DatabaseManager:
-    """Database lokal SQLite untuk mencatat riwayat komentarian video."""
-    def __init__(self, db_path="database/history.db"):
-        self.db_path = db_path
-        self._init_db()
-        self._cleanup()
+logger = logging.getLogger('TikTokBot')
+WIB = timezone(timedelta(hours=7))
 
-    def _init_db(self):
-        with sqlite3.connect(self.db_path) as conn:
-            conn.execute("""
-                CREATE TABLE IF NOT EXISTS comments_history (
-                    video_id TEXT PRIMARY KEY,
-                    comment_text TEXT,
-                    timestamp DATETIME,
-                    status TEXT
-                )
-            """)
-            conn.execute("""
-                CREATE TABLE IF NOT EXISTS daily_stats (
-                    day INTEGER PRIMARY KEY,
-                    comment_count INTEGER,
-                    PRIMARY KEY(day)
-                )
-            """)
-            conn.commit()
 
-    def _cleanup(self):
-        """Hapus data lamaan (2 hari yang lalu) biaranan databasean tetap ringan."""
-        with sqlite3.connect(self.db_path) as conn:
-            conn.execute("DELETE FROM comments_history WHERE timestamp < datetime('now', '-2 days')")
-            conn.commit()
+def today_wib():
+    return datetime.now(WIB).strftime('%Y-%m-%d')
+
+
+class Database:
+    def __init__(self, db_path=None):
+        base = os.path.dirname(os.path.abspath(__file__))
+        self.db_path = db_path or os.path.join(base, 'bot_data.db')
+        self.conn = sqlite3.connect(self.db_path)
+        self.conn.execute("PRAGMA journal_mode=WAL")
+        self._create_tables()
+
+    def _create_tables(self):
+        self.conn.executescript("""
+            CREATE TABLE IF NOT EXISTS comments (
+                video_id TEXT PRIMARY KEY,
+                keyword TEXT,
+                comment_text TEXT,
+                created_at TEXT
+            );
+            CREATE TABLE IF NOT EXISTS daily_stats (
+                day TEXT PRIMARY KEY,
+                count INTEGER DEFAULT 0
+            );
+        """)
+        self.conn.commit()
 
     def has_commented(self, video_id):
-        with sqlite3.connect(self.db_path) as conn:
-            cursor = conn.execute("SELECT * FROM comments_history WHERE video_id = ?", (video_id,))
-            return cursor.rowcount > 0
+        row = self.conn.execute(
+            "SELECT 1 FROM comments WHERE video_id = ?", (video_id,)
+        ).fetchone()
+        return row is not None
 
-    def add_comment(self, video_id, text, status="success"):
-        with sqlite3.connect(self.db_path) as conn:
-            conn.execute("INSERT INTO comments_history VALUES (?, ?, ?, ?)",
-                         (video_id, text, datetime.now(), status))
-            conn.commit()
+    def add_comment(self, video_id, keyword, comment_text):
+        try:
+            self.conn.execute(
+                "INSERT INTO comments (video_id, keyword, comment_text, created_at) VALUES (?,?,?,?)",
+                (video_id, keyword, comment_text, datetime.now(WIB).isoformat())
+            )
+            self.conn.commit()
+            return True
+        except sqlite3.IntegrityError:
+            return False  # udah pernah, bukan crash
 
     def get_today_count(self):
-        with sqlite3.connect(self.db_path) as conn:
-            cursor = conn.execute("SELECT COUNT(*) FROM comments_history WHERE timestamp >= datetime('now')")
-            return cursor.one() if cursor.rowcount > 0 else 0
+        row = self.conn.execute(
+            "SELECT count FROM daily_stats WHERE day = ?", (today_wib(),)
+        ).fetchone()
+        return row[0] if row else 0
+
+    def bump_today_count(self, n=1):
+        day = today_wib()
+        self.conn.execute(
+            "INSERT INTO daily_stats (day, count) VALUES (?,?) "
+            "ON CONFLICT(day) DO UPDATE SET count = count + ?",
+            (day, n, n)
+        )
+        self.conn.commit()
+
+    def close(self):
+        self.conn.close()
