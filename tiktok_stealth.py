@@ -107,46 +107,52 @@ class TikTokStealth:
         self.playwright = None
 
     # ---------- aksi ----------
-
     async def search_videos(self, keyword, max_videos=10):
-        """Buka halaman search, tunggu hasil render, tarik link video dari DOM."""
+        """Buka halaman search, tangkep respons API search, extrak ID video."""
         url = SEARCH_URL.format(q=keyword.replace(' ', '+'))
         found = []
-        try:
-            await self.page.goto(url, wait_until='domcontentloaded', timeout=45000)
-            # tunggu list hasil search beneran render
+        api_blobs = []
+
+        async def on_response(resp):
+            u = resp.url
+            if 'search' not in u or 'api' not in u:
+                return
             try:
-                await self.page.wait_for_selector(
-                    'div[data-e2e="search-video-list"], '
-                    'div[data-e2e="search-top-view-item"], '
-                    'ul li a[href*="/video/"]',
-                    timeout=15000)
+                body = await resp.text()
+                if body and len(body) > 50:
+                    api_blobs.append(body)
             except Exception:
                 pass
-            for _ in range(5):
-                await self.page.wait_for_timeout(random.randint(1500, 2500))
-                hrefs = await self.page.eval_on_selector_all(
-                    'a[href*="/video/"]',
-                    "els => els.map(e => e.getAttribute('href'))")
-                for h in hrefs or []:
-                    m = re.search(r'/video/(\d{15,22})', h or '')
-                    if m and m.group(1) not in found:
-                        found.append(m.group(1))
+
+        self.page.on('response', on_response)
+        try:
+            await self.page.goto(url, wait_until='domcontentloaded', timeout=45000)
+            # tunggu beberapa respons API search masuk
+            for _ in range(12):
+                await self.page.wait_for_timeout(1000)
+                for body in api_blobs:
+                    for m in re.finditer(r'"(?:aw_?id|itemId|id)"\s*:\s*"?(\d{15,22})"?', body):
+                        vid = m.group(1)
+                        if vid not in found:
+                            found.append(vid)
                 if len(found) >= max_videos:
                     break
                 await self.page.mouse.wheel(0, random.randint(800, 1500))
             if not found:
-                # debug: simpan potongan HTML buat dibacanya
-                html = await self.page.content()
-                with open(f"debug_html_{keyword.replace(' ', '_')}.html", "w") as f:
-                    f.write(html)
+                # debug: simpan semua respons API buat dibedah
+                with open(f"debug_api_{keyword.replace(' ', '_')}.txt", "w") as f:
+                    for i, body in enumerate(api_blobs):
+                        f.write(f"===== respons {i} ({len(body)} byte) =====\n")
+                        f.write(body[:20000] + "\n\n")
                 logger.error(
-                    f"🔍 '{keyword}': 0 video dari DOM — HTML disimpan "
-                    f"({len(html)} byte), URL: {self.page.url}")
+                    f"🔍 '{keyword}': 0 video — {len(api_blobs)} respons API "
+                    f"disimpan ke debug_api_{keyword.replace(' ', '_')}.txt")
             else:
                 logger.info(f"🔍 '{keyword}': ketemu {len(found)} video")
         except Exception as e:
             logger.error(f"Search '{keyword}' gagal: {e}")
+        finally:
+            self.page.remove_listener('response', on_response)
         return found[:max_videos]
 
     async def open_video(self, video_id):
