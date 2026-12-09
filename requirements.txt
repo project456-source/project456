@@ -2,32 +2,12 @@
 playwright             # Driver utamaan browseran
 playwright-stealth             # Anti-deteksi (lepas pin biar sinkron)
 python-dotenv      # Baca file .env buat token/username
-beautifulsoup4        # Parsingan HTML
-tqdm                   # Progress bar
-
-# === Database & Dataan ===
-sqlalchemy             # ORM SQLite (jangan pake 2.0.36an!)
-sqlite-utils          # CLI & helper buatan SQLite (sangat ngebantu buat debuggingan database)
-
-# === Sistem & Monitoring ===
-psutil                  # Deteksi statusan prosesan botan
-schedule               # Penjadwalanan antarun komentarn
-loguru                  # Logging keren biar gak bingungan liat logan (pengganti printanan)
-pydantic               # Validasi dataanan (buat skema-an database/configan)
-
-# === Gambar & Multimedia ===
-Pillow                         # Prosesanan profilan pikan (album/banner)
-
 # === Network & API ===
 requests               # Backupanan buatan requestanan simpel
-httpx                  # Asyncan HTTP client (lebih kencengan dari requestsan)
-aiohttp            # Asyncan HTTPan (buatan asyncan task)
-websockets             # Komunikasian websocketan buatan real-timean
-
-# === Bot TikTokan Khusus ===
-loguru                         # Loggingan (biar tauan botanan runningan di manaan)
-click                   # CLI tool buatan navigasian botanan lewat terminal
-colorama                 # Biar logan di terminal ada warnaanan (merah/hijau/kuning)
-rich                  # Tampilanan terminalan biar cakepan & rapi
-pyzbar                # Baca QR codeanan (kaloan butuhan scanan kode)
-pyperclip            # Copy-pasteanan biar cepetannya
+curl_cffi
+# --- UTILITAS ---
+tenacity
+orjson
+aiofiles
+fake-useragent
+rich
