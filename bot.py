@@ -68,16 +68,25 @@ class TikTokBot:
             for keyword in self.keywords:
                 if self._stop or budget <= 0:
                     break
-                videos = await self.stealth.search_videos(keyword)
-                for video_id in videos:
+
+                videos, hrefs = await self.stealth.search_videos(keyword)
+                for i, video_id in enumerate(videos):
                     if self._stop or budget <= 0:
                         break
                     if self.db.has_commented(video_id):
                         continue
-                    ok = await self._comment_video(video_id, keyword)
+
+                    path = hrefs[i] if i < len(hrefs) else video_id
+                    ok = await self.stealth.open_video(path)
+                    if not ok:
+                        logger.info(f"⏭️ {path} — 404/hilang, skip")
+                        continue
+
+                    ok = await self._comment_video(path, keyword)
                     if ok:
                         budget -= 1
                         self.db.bump_today_count()
+                        self.db.add_comment(video_id)
                         self.consecutive_failures = 0
                     else:
                         self.consecutive_failures += 1
