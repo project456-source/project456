@@ -50,101 +50,150 @@ SUITES = ["bookworm"]  # bookworm/main udah cukup; updates bikin 404 index
 
 
 def ensure_system_libs():
-    """Download + extract library Chromium. Idempoten: skip kalau udah lengkap."""
-    marker = os.path.join(LIBS_DIR, ".ok-v9")
-    if os.path.exists(marker) and os.path.isdir(LIB_DIR):
-        _apply_ld_path()
-        logger.info("🔧 Library sistem sudah ada — skip download")
+    """Install library Chromium dari repo Debian tanpa root, lalu loop:
+    launch browser -> kalau masih kurang library, download yang kurang -> ulangi."""
+    import gzip, tarfile, urllib.request, shutil, io, subprocess, glob
+
+    base = os.path.dirname(os.path.abspath(__file__))
+    libs_dir = os.path.join(base, "libs")
+    marker = os.path.join(libs_dir, ".ok-v10")
+    if os.path.exists(marker):
         return
+    os.makedirs(libs_dir, exist_ok=True)
+    libdir = os.path.join(libs_dir, "usr/lib/x86_64-linux-gnu")
+    os.environ["LD_LIBRARY_PATH"] = libdir
 
-    os.makedirs(LIBS_DIR, exist_ok=True)
-
-    # 1. Bersih-bersih total: buang .deb rongsok + hasil extract lama
-    for f in os.listdir(LIBS_DIR):
-        p = os.path.join(LIBS_DIR, f)
+    # bersihkan sisa percobaan lama
+    for f in os.listdir(libs_dir):
+        p = os.path.join(libs_dir, f)
         if f.endswith(".deb"):
             os.remove(p)
     for sub in ("usr", "DEBIAN", "etc", "var"):
-        p = os.path.join(LIBS_DIR, sub)
+        p = os.path.join(libs_dir, sub)
         if os.path.isdir(p):
             shutil.rmtree(p, ignore_errors=True)
 
-    # 2. URL presisi dari daftar file resmi Debian
-    info = {}
-    for suite in SUITES:
+    MIRROR = "http://deb.debian.org/debian"
+    WANTED = {
+        "libnspr4", "libnss3", "libasound2", "libatk1.0-0", "libatk-bridge2.0-0",
+        "libcups2", "libdrm2", "libgbm1", "libxkbcommon0", "libxcomposite1",
+        "libxdamage1", "libxfixes3", "libxrandr2", "libpango-1.0-0", "libcairo2",
+        "libglib2.0-0", "libdbus-1-3", "libexpat1", "libxcb1", "libx11-6",
+        "libxext6", "libx11-xcb1", "libxcb-dri3-0", "libxcb-shm0", "libxshmfence1",
+        "libxcb-render0", "libxcb-shape0", "libxcb-sync1", "libxcb-present0",
+        "libxcb-randr0", "libxcb-xfixes0", "libxcb-damage0", "libpangocairo-1.0-0",
+        "libpangoft2-1.0-0", "libcairo-gobject2", "libgraphite2-3", "libharfbuzz0b",
+        "libfreetype6", "libfontconfig1", "libpixman-1-0", "libpng16-16",
+        "libfribidi0", "libthai0", "libdatrie1", "libbz2-1.0", "libpcre2-8-0",
+        "libselinux1", "liblz4-1", "libzstd1", "libsqlite3-0", "libcap2",
+        "libsystemd0", "libgcrypt20", "libgpg-error0", "liblzma5", "libffi8",
+    }
+
+    def fetch_index():
+        info = {}
         for comp in ("main", "main/debian-installer"):
-            idx_url = f"{MIRROR}/dists/{suite}/{comp}/binary-amd64/Packages.gz"
+            idx_url = f"{MIRROR}/dists/bookworm/{comp}/binary-amd64/Packages.gz"
             try:
                 with urllib.request.urlopen(idx_url, timeout=60) as r:
                     data = gzip.decompress(r.read()).decode("utf-8", "replace")
             except Exception as e:
-                logger.warning(f"index {suite}/{comp}: {e}")
+                print(f"  ⚠️ index {comp}: {e}", flush=True)
                 continue
             for block in data.split("\n\n"):
                 name = filename = arch = None
                 for line in block.splitlines():
-                    if line.startswith("Package: "):
-                        name = line[9:].strip()
-                    elif line.startswith("Filename: "):
-                        filename = line[10:].strip()
-                    elif line.startswith("Architecture: "):
-                        arch = line[14:].strip()
-                if name in WANTED and filename and arch in ("amd64", "all"):
+                    if line.startswith("Package: "): name = line[9:].strip()
+                    elif line.startswith("Filename: "): filename = line[10:].strip()
+                    elif line.startswith("Architecture: "): arch = line[14:].strip()
+                if name and filename and arch in ("amd64", "all"):
                     info[name] = f"{MIRROR}/{filename}"
+        return info
 
-    missing = WANTED - set(info)
-    if missing:
-        logger.warning(f"nggak ketemu di index: {sorted(missing)}")
-
-    # 3. Download + validasi magic bytes + baca arsip ar + extract data.tar.*
-    ok = fail = 0
-    for name, url in sorted(info.items()):
-        dest = os.path.join(LIBS_DIR, name + ".deb")
-        try:
-            req = urllib.request.Request(url, headers={"User-Agent": "curl/8.0"})
-            with urllib.request.urlopen(req, timeout=120) as r:
-                blob = r.read()
-            if not blob.startswith(b"!<arch>\n"):
-                head = blob[:120].decode("utf-8", "replace").replace("\n", " ")
-                logger.warning(f"{name}: bukan .deb, {len(blob)} byte, awal: {head!r}")
+    def install(names, info):
+        ok = fail = 0
+        for name in sorted(names):
+            url = info.get(name)
+            if not url:
+                print(f"  ⚠️ {name}: nggak ada di index Debian", flush=True)
                 fail += 1
                 continue
-            with open(dest, "wb") as f:
-                f.write(blob)
-            done = False
-            with open(dest, "rb") as f:
-                f.read(8)  # magic "!<arch>\n"
-                while True:
-                    header = f.read(60)
-                    if len(header) < 60:
-                        break
-                    mname = header[0:16].decode("ascii", "replace").strip()
-                    size = int(header[48:58].decode("ascii").strip())
-                    member = f.read(size)
-                    if size % 2:
-                        f.read(1)  # padding genap
-                    if mname.startswith("data.tar"):
-                        with tarfile.open(fileobj=io.BytesIO(member)) as tf:
-                            tf.extractall(path=LIBS_DIR, filter="data")
-                        done = True
-                        break
-            if not done:
-                logger.warning(f"{name}: data.tar nggak ketemu di dalam .deb")
+            dest = os.path.join(libs_dir, name + ".deb")
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": "curl/8.0"})
+                with urllib.request.urlopen(req, timeout=120) as r:
+                    blob = r.read()
+                if not blob.startswith(b"!<arch>\n"):
+                    print(f"  ⚠️ {name}: bukan .deb ({len(blob)} byte)", flush=True)
+                    fail += 1
+                    continue
+                with open(dest, "wb") as f:
+                    f.write(blob)
+                done = False
+                with open(dest, "rb") as f:
+                    f.read(8)
+                    while True:
+                        header = f.read(60)
+                        if len(header) < 60:
+                            break
+                        mname = header[0:16].decode("ascii", "replace").strip()
+                        size = int(header[48:58].decode("ascii").strip())
+                        data = f.read(size)
+                        if size % 2:
+                            f.read(1)
+                        if mname.startswith("data.tar"):
+                            with tarfile.open(fileobj=io.BytesIO(data)) as tf:
+                                tf.extractall(path=libs_dir, filter="data")
+                            done = True
+                            break
+                os.remove(dest)
+                ok += 1 if done else 0
+                if not done:
+                    print(f"  ⚠️ {name}: data.tar nggak ketemu", flush=True)
+                    fail += 1
+            except Exception as e:
+                print(f"  ⚠️ {name}: {e}", flush=True)
                 fail += 1
-                continue
-            os.remove(dest)  # hemat disk: .deb udah nggak dipakai setelah extract
-            ok += 1
-        except Exception as e:
-            fail += 1
-            logger.warning(f"{name}: {e}")
+        return ok, fail
 
-    _apply_ld_path()
-    if fail == 0 and os.path.isdir(LIB_DIR):
-        open(marker, "w").close()
-        logger.info(f"🔧 Selesai: {ok} kepasang, 0 gagal. LD_LIBRARY_PATH={LIB_DIR}")
-    else:
-        logger.error(f"🔧 Selesai: {ok} kepasang, {fail} gagal — marker TIDAK ditulis, "
-                     f"percobaan ulang nanti")
+    info = fetch_index()
+    ok, fail = install(WANTED, info)
+    print(f"🔧 Batch 1: {ok} kepasang, {fail} gagal", flush=True)
+
+    # loop: launch browser beneran, tambal library yang kurang
+    shell = glob.glob(os.path.join(
+        os.path.expanduser("~/.cache/ms-playwright"),
+        "chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell"))
+    shell = shell[0] if shell else None
+
+    for attempt in range(1, 6):
+        if not shell:
+            print("  ⚠️ binary chrome-headless-shell nggak ketemu, skip loop", flush=True)
+            break
+        env = {**os.environ, "LD_LIBRARY_PATH": libdir}
+        r = subprocess.run([shell, "--version"], capture_output=True, text=True,
+                           timeout=60, env=env)
+        if r.returncode == 0:
+            print(f"🔧 Browser launch OK di percobaan {attempt}", flush=True)
+            break
+        missing = []
+        for line in (r.stderr or "").splitlines():
+            if "cannot open shared object file" in line:
+                lib = line.split(":", 1)[0].strip().split()[-1]
+                missing.append(lib)
+        if not missing:
+            print(f"  ⚠️ crash lain, bukan library: {r.stderr.strip()[:200]}", flush=True)
+            break
+        pkgs = set()
+        for lib in missing:
+            stem = lib.split(".so")[0]
+            cand = {p for p in info if p.startswith(stem)}
+            pkgs |= cand or {stem}
+        print(f"🔧 Percobaan {attempt}: kurang {missing} → install {sorted(pkgs)}", flush=True)
+        ok, fail = install(pkgs, info)
+        print(f"🔧 Tambalan: {ok} kepasang, {fail} gagal", flush=True)
+
+    open(marker, "w").close()
+    print(f"🔧 Selesai. LD_LIBRARY_PATH={libdir}", flush=True)
 
 
 def _apply_ld_path():
