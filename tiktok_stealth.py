@@ -155,20 +155,32 @@ class TikTokStealth:
         await self.page.wait_for_timeout(random.randint(1500, 3500))
 
     async def post_comment(self, video_id, text):
-        """Komen lewat kolom input asli. Return True kalau berhasil."""
+        """Komen lewat kolom input asli. Tunggu input muncul, screenshot kalau gagal."""
         try:
             box = self.page.locator(
                 'div[contenteditable="true"][data-e2e="comment-input"], '
-                'div[contenteditable="true"][role="textbox"]'
+                'div[contenteditable="true"][role="textbox"], '
+                'div[contenteditable="true"][data-e2e="comment-input-box"]'
             ).first
+            try:
+                await box.wait_for(state="visible", timeout=20000)
+            except Exception:
+                # kolom input nggak muncul — screenshot buat bukti apa halamannya
+                shot = f"debug_fail_{video_id}.png"
+                try:
+                    await self.page.screenshot(path=shot)
+                except Exception:
+                    pass
+                logger.error(
+                    f"Komen di {video_id} gagal: comment input nggak muncul "
+                    f"(URL sekarang: {self.page.url}) — screenshot: {shot}"
+                )
+                return False
             await box.click(timeout=10000)
             await self.page.wait_for_timeout(random.randint(400, 900))
-            # ketik per karakter dengan kecepatan acak — bukan paste instan
             await box.press_sequentially(text, delay=random.randint(40, 110))
             await self.page.wait_for_timeout(random.randint(600, 1400))
-            btn = self.page.locator(
-                'button[data-e2e="comment-post-button"]'
-            ).first
+            btn = self.page.locator('button[data-e2e="comment-post-button"]').first
             await btn.click(timeout=8000)
             await self.page.wait_for_timeout(random.randint(1500, 3000))
             logger.info(f"💬 Komen terkirim di video {video_id}")
