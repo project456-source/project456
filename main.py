@@ -61,32 +61,74 @@ def _extract_deb(data, dest):
                     tf.extractall(dest)
 
 def ensure_system_libs():
-    if os.path.exists(os.path.join(LIB_PATH, "libx11-6.so")):
-        return  # udah lengkap, skip
-    print("🔧 Library sistem belum ada — download .deb dari Debian...", flush=True)
-    os.makedirs(LIB_DIR, exist_ok=True)
-    ok, fail = 0, 0
-    for pool, prefix in PKGS:
-        try:
-            url = f"http://deb.debian.org/debian/pool/main/{pool}/"
-            html = urllib.request.urlopen(url, timeout=30).read().decode()
-            debs = sorted(re.findall(r'href="([^"]+)"', html))
-            cand = [d for d in debs if d.startswith(prefix + "_") and d.endswith("_amd64.deb")]
-            if not cand:
-                print(f"  ⚠️ {prefix}: nggak ketemu di pool", flush=True)
-                fail += 1
+    """Download .deb library Chromium dari repo Debian tanpa root.
+    URL diambil presisi dari daftar file resmi (Packages.gz), bukan tebak folder."""
+    import gzip, tarfile, urllib.request
+
+    libs_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "libs")
+    marker = os.path.join(libs_dir, ".ok-v4")
+    if os.path.exists(marker):
+        return
+    os.makedirs(libs_dir, exist_ok=True)
+
+    MIRROR = "http://deb.debian.org/debian"
+    SUITES = ["bookworm", "bookworm-updates"]
+    WANTED = {
+        "libnspr4", "libnss3", "libasound2", "libatk1.0-0", "libatk-bridge2.0-0",
+        "libcups2", "libdrm2", "libgbm1", "libxkbcommon0", "libxcomposite1",
+        "libxdamage1", "libxfixes3", "libxrandr2", "libpango-1.0-0", "libcairo2",
+        "libglib2.0-0", "libdbus-1-3", "libexpat1", "libxcb1", "libx11-6",
+        "libxext6", "libx11-xcb1", "libxcb-dri3-0", "libxcb-shm0", "libxshmfence1",
+        "libxcb-render0", "libxcb-shape0", "libxcb-sync1", "libxcb-present0",
+        "libxcb-randr0", "libxcb-xfixes0", "libxcb-damage0", "libpangocairo-1.0-0",
+        "libpangoft2-1.0-0", "libcairo-gobject2", "libgraphite2-3", "libharfbuzz0b",
+        "libfreetype6", "libfontconfig1", "libpixman-1-0", "libpng16-16",
+        "libfribidi0", "libthai0", "libdatrie1", "libbz2-1.0", "libpcre2-8-0",
+        "libselinux1", "liblz4-1", "libzstd1", "libsqlite3-0", "libcap2",
+        "libsystemd0", "libgcrypt20", "libgpg-error0", "liblzma5", "libffi8",
+    }
+
+    # 1. Kumpulin info file resmi per package (versi terbaru menang)
+    info = {}
+    for suite in SUITES:
+        for comp in ("main", "main/debian-installer"):
+            idx_url = f"{MIRROR}/dists/{suite}/{comp}/binary-amd64/Packages.gz"
+            try:
+                with urllib.request.urlopen(idx_url, timeout=60) as r:
+                    data = gzip.decompress(r.read()).decode("utf-8", "replace")
+            except Exception as e:
+                print(f"  ⚠️ index {suite}/{comp}: {e}", flush=True)
                 continue
-            fname = cand[-1]
-            data = urllib.request.urlopen(url + fname, timeout=60).read()
-            _extract_deb(data, LIB_DIR)
+            for block in data.split("\n\n"):
+                name = filename = arch = None
+                for line in block.splitlines():
+                    if line.startswith("Package: "): name = line[9:].strip()
+                    elif line.startswith("Filename: "): filename = line[10:].strip()
+                    elif line.startswith("Architecture: "): arch = line[14:].strip()
+                if name in WANTED and filename and arch in ("amd64", "all"):
+                    info[name] = f"{MIRROR}/{filename}"
+
+    missing = WANTED - set(info)
+    if missing:
+        print(f"  ⚠️ nggak ketemu di index: {sorted(missing)}", flush=True)
+
+    # 2. Download + extract
+    ok = fail = 0
+    for name, url in sorted(info.items()):
+        dest = os.path.join(libs_dir, name + ".deb")
+        try:
+            if not os.path.exists(dest):
+                urllib.request.urlretrieve(url, dest)
+            with tarfile.open(dest) as tf:
+                tf.extractall(path=libs_dir)
             ok += 1
         except Exception as e:
-            print(f"  ⚠️ {prefix}: {e}", flush=True)
             fail += 1
-    if os.path.isdir(LIB_PATH):
-        old = os.environ.get("LD_LIBRARY_PATH", "")
-        os.environ["LD_LIBRARY_PATH"] = LIB_PATH + (":" + old if old else "")
-    print(f"🔧 Selesai: {ok} package kepasang, {fail} gagal. LD_LIBRARY_PATH={os.environ.get('LD_LIBRARY_PATH','')}", flush=True)
+            print(f"  ⚠️ {name}: {e}", flush=True)
+
+    open(marker, "w").close()
+    os.environ["LD_LIBRARY_PATH"] = os.path.join(libs_dir, "usr/lib/x86_64-linux-gnu")
+    print(f"🔧 Selesai: {ok} kepasang, {fail} gagal. LD_LIBRARY_PATH={os.environ['LD_LIBRARY_PATH']}", flush=True)
 
 from dotenv import load_dotenv
 
