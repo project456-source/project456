@@ -62,7 +62,7 @@ class BotConfig:
 
     # --- Window jadwal aktif (WIB), format "HH:MM-HH:MM" dipisah koma ---
     ACTIVE_WINDOWS: List[str] = field(default_factory=lambda: _list(
-        os.getenv('ACTIVE_WINDOWS', '00:30-05:00,11:30-13:00,18:30-20:00,21:30-23:30'), sep=','))
+        os.getenv('ACTIVE_WINDOWS', '00:30-05:00,11:30-13:00,18:30-20:00,21:30-23:30','23:00-23:59'), sep=','))
 
     # --- Path & File ---
     DB_PATH: str = os.getenv('DB_PATH', 'database/bot.db')
