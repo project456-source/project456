@@ -1,3 +1,5 @@
+print("=== main.py v3 ===", flush=True)
+import os as _os; print("file:", _os.path.abspath(__file__), flush=True)
 import asyncio
 import logging
 import os
