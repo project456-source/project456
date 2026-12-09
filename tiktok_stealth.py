@@ -109,35 +109,40 @@ class TikTokStealth:
     # ---------- aksi ----------
 
     async def search_videos(self, keyword, max_videos=10):
-        """Buka halaman search keyword, scroll, kumpulin ID video."""
+        """Buka halaman search, tunggu hasil render, tarik link video dari DOM."""
         url = SEARCH_URL.format(q=keyword.replace(' ', '+'))
         found = []
         try:
             await self.page.goto(url, wait_until='domcontentloaded', timeout=45000)
-            await self.page.wait_for_timeout(random.randint(4000, 7000))
-            for _ in range(4):
-                html = await self.page.content()
-                # pola 1: /video/ID (tanpa user) — pola 2: @user/video/ID
-                for m in re.finditer(r'/video/(\d{15,22})', html):
-                    vid = m.group(1)
-                    if vid not in found:
-                        found.append(vid)
+            # tunggu list hasil search beneran render
+            try:
+                await self.page.wait_for_selector(
+                    'div[data-e2e="search-video-list"], '
+                    'div[data-e2e="search-top-view-item"], '
+                    'ul li a[href*="/video/"]',
+                    timeout=15000)
+            except Exception:
+                pass
+            for _ in range(5):
+                await self.page.wait_for_timeout(random.randint(1500, 2500))
+                hrefs = await self.page.eval_on_selector_all(
+                    'a[href*="/video/"]',
+                    "els => els.map(e => e.getAttribute('href'))")
+                for h in hrefs or []:
+                    m = re.search(r'/video/(\d{15,22})', h or '')
+                    if m and m.group(1) not in found:
+                        found.append(m.group(1))
                 if len(found) >= max_videos:
                     break
                 await self.page.mouse.wheel(0, random.randint(800, 1500))
-                await self.page.wait_for_timeout(random.randint(1500, 3000))
             if not found:
-                # debug: screenshot + title + URL buat tau halaman aslinya apa
-                shot = f"debug_search_{keyword.replace(' ', '_')}.png"
-                try:
-                    await self.page.screenshot(path=shot)
-                    title = await self.page.title()
-                except Exception:
-                    title = "?"
+                # debug: simpan potongan HTML buat dibacanya
+                html = await self.page.content()
+                with open(f"debug_html_{keyword.replace(' ', '_')}.html", "w") as f:
+                    f.write(html)
                 logger.error(
-                    f"🔍 '{keyword}': 0 video — title: {title!r}, "
-                    f"URL: {self.page.url}, screenshot: {shot}"
-                )
+                    f"🔍 '{keyword}': 0 video dari DOM — HTML disimpan "
+                    f"({len(html)} byte), URL: {self.page.url}")
             else:
                 logger.info(f"🔍 '{keyword}': ketemu {len(found)} video")
         except Exception as e:
