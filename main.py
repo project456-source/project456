@@ -59,17 +59,26 @@ def _extract_deb(data, dest):
                     tf.extractall(dest, filter="data")
                 except TypeError:
                     tf.extractall(dest)
-
 def ensure_system_libs():
     """Download .deb library Chromium dari repo Debian tanpa root.
-    URL diambil presisi dari daftar file resmi (Packages.gz), bukan tebak folder."""
+    URL presisi dari daftar file resmi (Packages.gz), file divalidasi sebelum extract."""
     import gzip, tarfile, urllib.request
 
     libs_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "libs")
-    marker = os.path.join(libs_dir, ".ok-v4")
+    marker = os.path.join(libs_dir, ".ok-v5")
     if os.path.exists(marker):
         return
     os.makedirs(libs_dir, exist_ok=True)
+
+    # buang file .deb rongsok + hasil extract lama
+    for f in os.listdir(libs_dir):
+        p = os.path.join(libs_dir, f)
+        if f.endswith(".deb"):
+            os.remove(p)
+    for sub in ("usr", "DEBIAN", "etc", "var"):
+        p = os.path.join(libs_dir, sub)
+        if os.path.isdir(p):
+            import shutil; shutil.rmtree(p, ignore_errors=True)
 
     MIRROR = "http://deb.debian.org/debian"
     SUITES = ["bookworm", "bookworm-updates"]
@@ -88,7 +97,6 @@ def ensure_system_libs():
         "libsystemd0", "libgcrypt20", "libgpg-error0", "liblzma5", "libffi8",
     }
 
-    # 1. Kumpulin info file resmi per package (versi terbaru menang)
     info = {}
     for suite in SUITES:
         for comp in ("main", "main/debian-installer"):
@@ -112,13 +120,21 @@ def ensure_system_libs():
     if missing:
         print(f"  ⚠️ nggak ketemu di index: {sorted(missing)}", flush=True)
 
-    # 2. Download + extract
     ok = fail = 0
     for name, url in sorted(info.items()):
         dest = os.path.join(libs_dir, name + ".deb")
         try:
-            if not os.path.exists(dest):
-                urllib.request.urlretrieve(url, dest)
+            req = urllib.request.Request(url, headers={"User-Agent": "curl/8.0"})
+            with urllib.request.urlopen(req, timeout=120) as r:
+                blob = r.read()
+            # validasi: file .deb harus diawali magic "!<arch>\n"
+            if not blob.startswith(b"!<arch>\n"):
+                head = blob[:120].decode("utf-8", "replace").replace("\n", " ")
+                print(f"  ⚠️ {name}: bukan .deb, {len(blob)} byte, awal: {head!r}", flush=True)
+                fail += 1
+                continue
+            with open(dest, "wb") as f:
+                f.write(blob)
             with tarfile.open(dest) as tf:
                 tf.extractall(path=libs_dir)
             ok += 1
