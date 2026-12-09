@@ -65,7 +65,6 @@ class TikTokStealth:
             return False
 
     # ---------- browser ----------
-
     async def start(self):
         self.playwright = await async_playwright().start()
         libs_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "libs")
@@ -74,18 +73,6 @@ class TikTokStealth:
             self.profile_dir,
             headless=True,
             env=env,
-            viewport={'width': 1366, 'height': 768},
-            user_agent=('Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
-                        'AppleWebKit/537.36 (KHTML, like Gecko) '
-                        'Chrome/131.0.0.0 Safari/537.36'),
-            locale='id-ID',
-            timezone_id='Asia/Jakarta',
-            args=['--no-sandbox', '--disable-dev-shm-usage',
-                  '--disable-gpu', '--memory-pressure-off'],
-        )
-        self.context = await self.playwright.chromium.launch_persistent_context(
-            self.profile_dir,
-            headless=True,
             viewport={'width': 1366, 'height': 768},
             user_agent=('Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
                         'AppleWebKit/537.36 (KHTML, like Gecko) '
