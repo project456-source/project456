@@ -24,6 +24,7 @@ def _extract_deb(data, dest):
         if name.startswith("data.tar"):
             mode = "r:xz" if name.endswith(".xz") else "r:gz" if name.endswith(".gz") else "r:"
             with tarfile.open(fileobj=io.BytesIO(body), mode=mode) as tf:
+                tf.extractall(path=libs_dir, filter="data")
                 try:
                     tf.extractall(dest, filter="data")
                 except TypeError:
@@ -50,7 +51,7 @@ def ensure_system_libs():
             shutil.rmtree(p, ignore_errors=True)
 
     MIRROR = "http://deb.debian.org/debian"
-    SUITES = ["bookworm", "bookworm-updates"]
+    SUITES = ["bookworm"]
     WANTED = {
         "libnspr4", "libnss3", "libasound2", "libatk1.0-0", "libatk-bridge2.0-0",
         "libcups2", "libdrm2", "libgbm1", "libxkbcommon0", "libxcomposite1",
