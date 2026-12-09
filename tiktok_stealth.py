@@ -114,10 +114,11 @@ class TikTokStealth:
         found = []
         try:
             await self.page.goto(url, wait_until='domcontentloaded', timeout=45000)
-            await self.page.wait_for_timeout(random.randint(2500, 4500))
+            await self.page.wait_for_timeout(random.randint(4000, 7000))
             for _ in range(4):
                 html = await self.page.content()
-                for m in VIDEO_RE.finditer(html):
+                # pola 1: /video/ID (tanpa user) — pola 2: @user/video/ID
+                for m in re.finditer(r'/video/(\d{15,22})', html):
                     vid = m.group(1)
                     if vid not in found:
                         found.append(vid)
@@ -125,7 +126,20 @@ class TikTokStealth:
                     break
                 await self.page.mouse.wheel(0, random.randint(800, 1500))
                 await self.page.wait_for_timeout(random.randint(1500, 3000))
-            logger.info(f"🔍 '{keyword}': ketemu {len(found)} video")
+            if not found:
+                # debug: screenshot + title + URL buat tau halaman aslinya apa
+                shot = f"debug_search_{keyword.replace(' ', '_')}.png"
+                try:
+                    await self.page.screenshot(path=shot)
+                    title = await self.page.title()
+                except Exception:
+                    title = "?"
+                logger.error(
+                    f"🔍 '{keyword}': 0 video — title: {title!r}, "
+                    f"URL: {self.page.url}, screenshot: {shot}"
+                )
+            else:
+                logger.info(f"🔍 '{keyword}': ketemu {len(found)} video")
         except Exception as e:
             logger.error(f"Search '{keyword}' gagal: {e}")
         return found[:max_videos]
