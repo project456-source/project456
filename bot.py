@@ -4,29 +4,26 @@ import os
 import random
 import signal
 
-from dotenv import load_dotenv
+from config import CONFIG
 
 from database import Database, today_wib
 from scheduler import BotScheduler
 from tiktok_stealth import TikTokStealth
-from utils import human_delay, human_scroll, load_variants, pick_variant, validate_config
+from utils import human_delay, human_scroll, load_variants, pick_variant
 
 logger = logging.getLogger('TikTokBot')
 
 
 class TikTokBot:
     def __init__(self):
-        load_dotenv()
-        validate_config()
-        self.keywords = [k.strip() for k in os.getenv('KEYWORDS', '').split(',') if k.strip()]
-        self.variants = load_variants()
-        self.daily_limit = int(os.getenv('DAILY_LIMIT', '25'))
-        self.max_per_window = int(os.getenv('MAX_COMMENTS_PER_WINDOW', '6'))
-        self.min_delay = int(os.getenv('MIN_DELAY', '90'))
-        self.max_delay = int(os.getenv('MAX_DELAY', '240'))
-        self.db = Database()
-        self.scheduler = BotScheduler()
-        self.stealth = TikTokStealth(os.getenv('SESSION_DIR', 'session'))
+        self.keywords = CONFIG.KEYWORDS
+        self.variants = CONFIG.COMMENT_VARIANTS
+        self.daily_limit = CONFIG.DAILY_LIMIT
+        self.max_per_window = CONFIG.MAX_COMMENTS_PER_WINDOW
+        self.min_delay = CONFIG.MIN_DELAY
+        self.max_delay = CONFIG.MAX_DELAY
+        self.db = Database(CONFIG.DB_PATH)
+        self.stealth = TikTokStealth(os.path.dirname(CONFIG.SESSION_FILE) or 'session')
         self.last_variant = None
         self.consecutive_failures = 0
         self._stop = False
