@@ -6,37 +6,85 @@ import sys
 import threading          # ⬅️ BARU
 import time               # ⬅️ BARU
 
-import shutil, subprocess
+import urllib.request, tarfile, io, re
+
+LIB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "libs")
+LIB_PATH = os.path.join(LIB_DIR, "usr", "lib", "x86_64-linux-gnu")
+
+# (folder pool Debian, prefix nama package)
+PKGS = [
+    ("n/nspr", "libnspr4"), ("n/nss", "libnss3"), ("a/alsa-lib", "libasound2"),
+    ("a/atk1.0", "libatk1.0-0"), ("a/at-spi2-core", "libatk-bridge2.0-0"),
+    ("c/cups", "libcups2"), ("l/libdrm", "libdrm2"), ("m/mesa", "libgbm1"),
+    ("l/libxkbcommon", "libxkbcommon0"), ("l/libxcomposite", "libxcomposite1"),
+    ("l/libxdamage", "libxdamage1"), ("l/libxfixes", "libxfixes3"),
+    ("l/libxrandr", "libxrandr2"), ("p/pango1.0", "libpango-1.0-0"),
+    ("c/cairo", "libcairo2"), ("g/glib2.0", "libglib2.0-0"),
+    ("d/dbus", "libdbus-1-3"), ("e/expat", "libexpat1"),
+    ("l/libxcb", "libxcb1"), ("l/libx11", "libx11-6"),
+    ("l/libxext", "libxext6"), ("l/libx11-xcb", "libx11-xcb1"),
+    ("l/libxcb-dri3", "libxcb-dri3-0"), ("l/libxcb-shm", "libxcb-shm0"),
+    ("l/libxshmfence", "libxshmfence1"), ("l/libxcb-render", "libxcb-render0"),
+    ("l/libxcb-shape", "libxcb-shape0"), ("l/libxcb-sync", "libxcb-sync1"),
+    ("l/libxcb-present", "libxcb-present0"), ("l/libxcb-randr", "libxcb-randr0"),
+    ("l/libxcb-xfixes", "libxcb-xfixes0"), ("l/libxcb-damage", "libxcb-damage0"),
+    ("p/pango1.0", "libpangocairo-1.0-0"), ("p/pango1.0", "libpangoft2-1.0-0"),
+    ("c/cairo", "libcairo-gobject2"), ("g/graphite2", "libgraphite2-3"),
+    ("h/harfbuzz", "libharfbuzz0b"), ("f/freetype", "libfreetype6"),
+    ("f/fontconfig", "libfontconfig1"), ("p/pixman", "libpixman-1-0"),
+    ("l/libpng1.6", "libpng16-16"), ("f/fribidi", "libfribidi0"),
+    ("l/libthai", "libthai0"), ("l/libdatrie", "libdatrie1"),
+    ("b/bzip2", "libbz2-1.0"), ("p/pcre2", "libpcre2-8-0"),
+    ("l/libselinux", "libselinux1"), ("l/liblz4", "liblz4-1"),
+    ("l/libzstd", "libzstd1"), ("s/sqlite3", "libsqlite3-0"),
+    ("l/libcap", "libcap2"), ("s/systemd", "libsystemd0"),
+    ("l/libgcrypt", "libgcrypt20"), ("l/libgpg-error", "libgpg-error0"),
+    ("x/xz", "liblzma5"), ("l/libffi", "libffi8"),
+]
+
+def _extract_deb(data, dest):
+    pos = 8  # lewatin magic !<arch>
+    while pos + 60 <= len(data):
+        header = data[pos:pos + 60]
+        name = header[0:16].decode().strip()
+        size = int(header[48:58].decode().strip())
+        body = data[pos + 60:pos + 60 + size]
+        pos += 60 + size + (size % 2)
+        if name.startswith("data.tar"):
+            mode = "r:xz" if name.endswith(".xz") else "r:gz" if name.endswith(".gz") else "r:"
+            with tarfile.open(fileobj=io.BytesIO(body), mode=mode) as tf:
+                try:
+                    tf.extractall(dest, filter="data")
+                except TypeError:
+                    tf.extractall(dest)
 
 def ensure_system_libs():
-    """Pasang library Chromium yang hilang. Jalan sekali per start."""
-    marker = "/usr/lib/x86_64-linux-gnu/libnspr4.so"
-    if os.path.exists(marker):
-        return  # udah ada, skip
-    print("🔧 Library sistem belum lengkap, coba pasang...", flush=True)
-    print(subprocess.run(["id"], capture_output=True, text=True).stdout.strip(), flush=True)
-    print(subprocess.run(["cat", "/etc/os-release"], capture_output=True, text=True).stdout.splitlines()[:2], flush=True)
-    if shutil.which("apt-get"):
-        subprocess.run(["apt-get", "update", "-y"], capture_output=True, text=True)
-        r = subprocess.run(["apt-get", "install", "-y",
-            "libnspr4", "libnss3", "libasound2t64", "libatk1.0-0",
-            "libatk-bridge2.0-0", "libcups2", "libdrm2", "libgbm1",
-            "libxkbcommon0", "libxcomposite1", "libxdamage1", "libxfixes3",
-            "libxrandr2", "libpango-1.0-0", "libcairo2"],
-            capture_output=True, text=True)
-        print((r.stdout or "")[-1500:], flush=True)
-        print((r.stderr or "")[-500:], flush=True)
-    elif shutil.which("apk"):
-        subprocess.run(["apk", "update"], capture_output=True, text=True)
-        r = subprocess.run(["apk", "add", "--no-cache",
-            "nspr", "nss", "alsa-lib", "atk", "atk-probe", "cups-libs",
-            "libdrm", "mesa-gl", "libxkbcommon", "libxcomposite",
-            "libxdamage", "libxfixes", "libxrandr", "pango", "cairo",
-            "glib", "ttf-freefont"], capture_output=True, text=True)
-        print((r.stdout or "")[-1500:], flush=True)
-        print((r.stderr or "")[-500:], flush=True)
-    else:
-        print("⚠️ Nggak ada apt-get maupun apk di container ini.", flush=True)
+    if os.path.exists(os.path.join(LIB_PATH, "libnspr4.so")):
+        return  # udah kepasang, skip
+    print("🔧 Library sistem belum ada — download .deb dari Debian...", flush=True)
+    os.makedirs(LIB_DIR, exist_ok=True)
+    ok, fail = 0, 0
+    for pool, prefix in PKGS:
+        try:
+            url = f"http://deb.debian.org/debian/pool/main/{pool}/"
+            html = urllib.request.urlopen(url, timeout=30).read().decode()
+            debs = sorted(re.findall(r'href="([^"]+)"', html))
+            cand = [d for d in debs if d.startswith(prefix + "_") and d.endswith("_amd64.deb")]
+            if not cand:
+                print(f"  ⚠️ {prefix}: nggak ketemu di pool", flush=True)
+                fail += 1
+                continue
+            fname = cand[-1]
+            data = urllib.request.urlopen(url + fname, timeout=60).read()
+            _extract_deb(data, LIB_DIR)
+            ok += 1
+        except Exception as e:
+            print(f"  ⚠️ {prefix}: {e}", flush=True)
+            fail += 1
+    if os.path.isdir(LIB_PATH):
+        old = os.environ.get("LD_LIBRARY_PATH", "")
+        os.environ["LD_LIBRARY_PATH"] = LIB_PATH + (":" + old if old else "")
+    print(f"🔧 Selesai: {ok} package kepasang, {fail} gagal. LD_LIBRARY_PATH={os.environ.get('LD_LIBRARY_PATH','')}", flush=True)
 
 from dotenv import load_dotenv
 
