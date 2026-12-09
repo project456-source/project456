@@ -3,6 +3,8 @@ import logging
 import os
 import subprocess
 import sys
+import threading          # ⬅️ BARU
+import time               # ⬅️ BARU
 
 from dotenv import load_dotenv
 
@@ -30,10 +32,30 @@ def ensure_chromium():
     logger.info("✅ Chromium terpasang")
 
 
+# ⬅️ BARU: taruh fungsi ini SETELAH ensure_chromium(), SEBELUM def main()
+def auto_updater():
+    here = os.path.dirname(os.path.abspath(__file__))
+    while True:
+        time.sleep(1800)  # 30 menit
+        try:
+            before = subprocess.run(["git", "rev-parse", "HEAD"],
+                                    cwd=here, capture_output=True, text=True).stdout.strip()
+            subprocess.run(["git", "pull", "origin", "main", "--ff-only"],
+                           cwd=here, capture_output=True, text=True, timeout=120)
+            after = subprocess.run(["git", "rev-parse", "HEAD"],
+                                   cwd=here, capture_output=True, text=True).stdout.strip()
+            if before and after and before != after:
+                logger.info("🔄 Update GitHub terdeteksi, restart bot...")
+                os.execv(sys.executable, [sys.executable] + sys.argv)
+        except Exception as e:
+            logger.warning(f"Auto-updater: {e}")
+
+
 def main():
     ensure_chromium()
     from bot import TikTokBot  # import setelah logging siap
     bot = TikTokBot()
+    threading.Thread(target=auto_updater, daemon=True).start()  # ⬅️ BARU: nyalakan updater
     try:
         asyncio.run(bot.run())
     except KeyboardInterrupt:
