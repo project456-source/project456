@@ -28,18 +28,18 @@ def _extract_deb(data, dest):
                     tf.extractall(dest, filter="data")
                 except TypeError:
                     tf.extractall(dest)
-def ensure_system_libs():
+ def ensure_system_libs():
     """Download .deb library Chromium dari repo Debian tanpa root.
     URL presisi dari daftar file resmi (Packages.gz), file divalidasi sebelum extract."""
-    import gzip, tarfile, urllib.request
+    import gzip, tarfile, urllib.request, shutil
 
     libs_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "libs")
-    marker = os.path.join(libs_dir, ".ok-v6")
+    marker = os.path.join(libs_dir, ".ok-v7")
     if os.path.exists(marker):
         return
     os.makedirs(libs_dir, exist_ok=True)
 
-    # buang file .deb rongsok + hasil extract lama
+    # 1. Bersih-bersih total: buang .deb rongsok + hasil extract lama
     for f in os.listdir(libs_dir):
         p = os.path.join(libs_dir, f)
         if f.endswith(".deb"):
@@ -47,7 +47,7 @@ def ensure_system_libs():
     for sub in ("usr", "DEBIAN", "etc", "var"):
         p = os.path.join(libs_dir, sub)
         if os.path.isdir(p):
-            import shutil; shutil.rmtree(p, ignore_errors=True)
+            shutil.rmtree(p, ignore_errors=True)
 
     MIRROR = "http://deb.debian.org/debian"
     SUITES = ["bookworm", "bookworm-updates"]
@@ -66,6 +66,7 @@ def ensure_system_libs():
         "libsystemd0", "libgcrypt20", "libgpg-error0", "liblzma5", "libffi8",
     }
 
+    # 2. URL presisi dari daftar file resmi Debian
     info = {}
     for suite in SUITES:
         for comp in ("main", "main/debian-installer"):
@@ -89,6 +90,7 @@ def ensure_system_libs():
     if missing:
         print(f"  ⚠️ nggak ketemu di index: {sorted(missing)}", flush=True)
 
+    # 3. Download + validasi magic bytes + extract
     ok = fail = 0
     for name, url in sorted(info.items()):
         dest = os.path.join(libs_dir, name + ".deb")
@@ -96,7 +98,7 @@ def ensure_system_libs():
             req = urllib.request.Request(url, headers={"User-Agent": "curl/8.0"})
             with urllib.request.urlopen(req, timeout=120) as r:
                 blob = r.read()
-            # validasi: file .deb harus diawali magic "!<arch>\n"
+            # .deb asli selalu diawali "!<arch>\n"
             if not blob.startswith(b"!<arch>\n"):
                 head = blob[:120].decode("utf-8", "replace").replace("\n", " ")
                 print(f"  ⚠️ {name}: bukan .deb, {len(blob)} byte, awal: {head!r}", flush=True)
@@ -106,6 +108,7 @@ def ensure_system_libs():
                 f.write(blob)
             with tarfile.open(dest) as tf:
                 tf.extractall(path=libs_dir)
+            os.remove(dest)  # hemat disk: .deb udah nggak dipakai setelah extract
             ok += 1
         except Exception as e:
             fail += 1
