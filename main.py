@@ -13,37 +13,6 @@ import urllib.request, tarfile, io, re
 LIB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "libs")
 LIB_PATH = os.path.join(LIB_DIR, "usr", "lib", "x86_64-linux-gnu")
 
-# (folder pool Debian, prefix nama package)
-PKGS = [
-    ("n/nspr", "libnspr4"), ("n/nss", "libnss3"), ("a/alsa-lib", "libasound2"),
-    ("a/atk1.0", "libatk1.0-0"), ("a/at-spi2-core", "libatk-bridge2.0-0"),
-    ("c/cups", "libcups2"), ("d/libdrm", "libdrm2"), ("m/mesa", "libgbm1"),
-    ("x/libxkbcommon", "libxkbcommon0"), ("x/libxcomposite", "libxcomposite1"),
-    ("x/libxdamage", "libxdamage1"), ("x/libxfixes", "libxfixes3"),
-    ("x/libxrandr", "libxrandr2"), ("p/pango1.0", "libpango-1.0-0"),
-    ("c/cairo", "libcairo2"), ("g/glib2.0", "libglib2.0-0"),
-    ("d/dbus", "libdbus-1-3"), ("e/expat", "libexpat1"),
-    ("x/libxcb", "libxcb1"), ("x/libx11", "libx11-6"),
-    ("x/libxext", "libxext6"), ("x/libx11", "libx11-xcb1"),
-    ("x/libxcb", "libxcb-dri3-0"), ("x/libxcb", "libxcb-shm0"),
-    ("x/libxshmfence", "libxshmfence1"), ("x/libxcb", "libxcb-render0"),
-    ("x/libxcb", "libxcb-shape0"), ("x/libxcb", "libxcb-sync1"),
-    ("x/libxcb", "libxcb-present0"), ("x/libxcb", "libxcb-randr0"),
-    ("x/libxcb", "libxcb-xfixes0"), ("x/libxcb", "libxcb-damage0"),
-    ("p/pango1.0", "libpangocairo-1.0-0"), ("p/pango1.0", "libpangoft2-1.0-0"),
-    ("c/cairo", "libcairo-gobject2"), ("g/graphite2", "libgraphite2-3"),
-    ("h/harfbuzz", "libharfbuzz0b"), ("f/freetype", "libfreetype6"),
-    ("f/fontconfig", "libfontconfig1"), ("p/pixman", "libpixman-1-0"),
-    ("p/libpng1.6", "libpng16-16"), ("f/fribidi", "libfribidi0"),
-    ("l/libthai", "libthai0"), ("l/libdatrie", "libdatrie1"),
-    ("b/bzip2", "libbz2-1.0"), ("p/pcre2", "libpcre2-8-0"),
-    ("l/libselinux", "libselinux1"), ("l/liblz4", "liblz4-1"),
-    ("l/libzstd", "libzstd1"), ("s/sqlite3", "libsqlite3-0"),
-    ("l/libcap", "libcap2"), ("s/systemd", "libsystemd0"),
-    ("l/libgcrypt", "libgcrypt20"), ("l/libgpg-error", "libgpg-error0"),
-    ("x/xz", "liblzma5"), ("f/libffi", "libffi8"),
-]
-
 def _extract_deb(data, dest):
     pos = 8  # lewatin magic !<arch>
     while pos + 60 <= len(data):
