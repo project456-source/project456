@@ -34,7 +34,7 @@ def ensure_system_libs():
     import gzip, tarfile, urllib.request, shutil
 
     libs_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "libs")
-    marker = os.path.join(libs_dir, ".ok-v7")
+    marker = os.path.join(libs_dir, ".ok-v8")
     if os.path.exists(marker):
         return
     os.makedirs(libs_dir, exist_ok=True)
