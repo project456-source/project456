@@ -15,6 +15,9 @@ class Database:
     def __init__(self, db_path=None):
         base = os.path.dirname(os.path.abspath(__file__))
         self.db_path = db_path or os.path.join(base, 'bot_data.db')
+        parent = os.path.dirname(self.db_path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
         self.conn = sqlite3.connect(self.db_path)
         self.conn.execute("PRAGMA journal_mode=WAL")
         self._create_tables()
