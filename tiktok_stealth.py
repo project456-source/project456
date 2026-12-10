@@ -287,8 +287,9 @@ class TikTokStealth:
             # 2) Tunggu input benar-benar visible (panel render penuh)
             box = self.page.locator(
                 'div[contenteditable="true"][data-e2e="comment-input"], '
-                'div[contenteditable="true"][role="textbox"], '
                 'div[contenteditable="true"][data-e2e="comment-input-box"], '
+                'div[contenteditable="true"][role="textbox"], '
+                'div[contenteditable="true"][data-placeholder], '
                 'div[contenteditable="true"]'
             ).first
             try:
