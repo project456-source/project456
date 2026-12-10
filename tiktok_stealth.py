@@ -89,7 +89,7 @@ class TikTokStealth:
             self.profile_dir,
             headless=True,
             env=env,
-            viewport={'width': 1366, 'height': 768},
+            viewport={"width": 1920, "height": 1080},
             user_agent=(
                 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
                 'AppleWebKit/537.36 (KHTML, like Gecko) '
@@ -236,6 +236,10 @@ class TikTokStealth:
         else:
             url = f"https://tiktok.com{video_path}"
 
+        # Paksa render halaman video penuh (bukan overlay di atas feed)
+        sep = '&' if '?' in base else '?'
+        url = f"{base}{sep}is_from_webapp=1&sender_device=pc"
+
         await self.page.goto(url, wait_until='domcontentloaded', timeout=45000)
         await self.page.wait_for_timeout(random.randint(2000, 3500))
         final = self.page.url
@@ -263,26 +267,24 @@ class TikTokStealth:
                 return False
 
             # 1) Buka panel komentar: klik nyata dulu, force, baru dispatch
-            if await self.page.locator('[data-e2e="comment-input"]').count() == 0:
+            for attempt in range(3):
+                if await self.page.locator('[data-e2e="comment-input"]').count() > 0:
+                    break
                 icons = self.page.locator('[data-e2e="comment-icon"]')
-                clicked = False
                 for i in range(await icons.count()):
                     icon = icons.nth(i)
                     try:
+                        await icon.scroll_into_view_if_needed(timeout=2000)
                         await icon.click(timeout=4000, force=True)
-                        clicked = True
-                        logger.info(f"🖱️ Ikon komentar diklik (force, index {i})")
+                        logger.info(f"🖱️ Ikon komentar diklik (force, index {i}, percobaan {attempt + 1})")
                         break
                     except Exception:
                         try:
                             await icon.dispatch_event("click")
-                            clicked = True
                             logger.info(f"🖱️ Ikon komentar dispatch (index {i})")
-                            break
-                        except Exception as e:
-                            logger.warning(f"Ikon index {i} gagal: {e}")
-                if clicked:
-                    await self.page.wait_for_timeout(random.randint(1500, 2500))
+                        except Exception:
+                            pass
+                await self.page.wait_for_timeout(random.randint(1500, 2500))
 
             # 2) Tunggu input benar-benar visible (panel render penuh)
             box = self.page.locator(
