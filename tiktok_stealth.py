@@ -82,6 +82,7 @@ class TikTokStealth:
         self.context = None
         self.page = None
         self.username = os.getenv("TIKTOK_USERNAME", "bocahgaming336")
+        self.last_error_captcha = False
 
     # ---------- session ----------
 
