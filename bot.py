@@ -69,14 +69,14 @@ class TikTokBot:
                 if self._stop or budget <= 0:
                     break
 
-                videos, hrefs = await self.stealth.search_videos(keyword)
-                for i, video_id in enumerate(videos):
+                videos = await self.stealth.search_videos(keyword)
+                for path in videos:
                     if self._stop or budget <= 0:
                         break
+                    video_id = path.rsplit('/', 1)[-1]  # ID buat cek database
                     if self.db.has_commented(video_id):
                         continue
 
-                    path = hrefs[i] if i < len(hrefs) else video_id
                     ok = await self.stealth.open_video(path)
                     if not ok:
                         logger.info(f"⏭️ {path} — 404/hilang, skip")
