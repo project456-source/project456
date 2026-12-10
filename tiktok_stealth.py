@@ -130,8 +130,9 @@ class TikTokStealth:
             await self.page.goto(url, wait_until='domcontentloaded', timeout=45000)
             for _ in range(12):
                 await self.page.wait_for_timeout(1000)
-                for body in api_blobs:
-                    for m in re.finditer(r'"(?:aw_?id|itemId|id)"\s*:\s*"?(\d{15,22})"?', body):
+                    for body in api_blobs:
+                        body = body.replace('\\/', '/')
+                        for m in re.finditer(r'"(?:aw_?id|itemId|id)"\s*:\s*"?(\d{15,22})"?', body):
                         vid = m.group(1)
                         if vid not in found:
                             found.append(vid)
@@ -167,7 +168,12 @@ class TikTokStealth:
             url = f"https://www.tiktok.com/video/{video_path}"
         await self.page.goto(url, wait_until='domcontentloaded', timeout=45000)
         await self.page.wait_for_timeout(random.randint(2000, 4000))
-        return '404' not in self.page.url
+        final = self.page.url
+        if '/404' in final:
+            logger.warning(f"❌ 404 beneran: dibuka {url} → mendarat di {final}")
+            return False
+        logger.info(f"✅ Buka video OK: {final}")
+        return True
 
     async def watch_and_scroll(self):
         """Nonton dulu bentar + scroll — perilaku manusia sebelum komen."""
