@@ -105,7 +105,6 @@ class TikTokBot:
 
     async def _comment_video(self, video_id, keyword):
         try:
-            await self.stealth.open_video(video_id)
             await self.stealth.watch_and_scroll()
             idx, text = pick_variant(self.variants, self.last_variant)
             self.last_variant = idx
