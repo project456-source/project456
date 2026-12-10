@@ -11,3 +11,5 @@ orjson
 aiofiles
 fake-useragent
 rich
+opencv-python-headless
+numpy
