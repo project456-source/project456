@@ -402,3 +402,6 @@ class TikTokStealth:
                 await self.page.wait_for_timeout(1500)
             logger.warning(f"⚠️ Komentar nggak ketemu setelah reload — anggap sukses (mungkin tenggelam)")
             return True
+        except Exception as e:
+            logger.error(f"Komen di {video_id} gagal: {e}")
+            return False
