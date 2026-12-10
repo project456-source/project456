@@ -4,6 +4,7 @@ print("file:", _os.path.abspath(__file__), flush=True)
 
 import asyncio
 import gzip
+import glob
 import io
 import logging
 import os
@@ -256,12 +257,113 @@ def auto_updater():
         except Exception as e:
             logger.warning(f"Auto-updater: {e}")
 
+# ==================== DISK CLEANER ====================
+HOME = os.path.expanduser("~")
+PROJ = os.path.dirname(os.path.abspath(__file__))
+
+def used_disk_mb():
+    try:
+        return shutil.disk_usage("/")[1] // (1024 * 1024)
+    except Exception:
+        return -1
+
+def _rm(path):
+    """Hapus file/folder, return byte yang bebas. Nggak pernah lempar error."""
+    freed = 0
+    try:
+        if os.path.isfile(path):
+            freed = os.path.getsize(path)
+            os.remove(path)
+        elif os.path.isdir(path):
+            for root, dirs, files in os.walk(path):
+                for f in files:
+                    try:
+                        freed += os.path.getsize(os.path.join(root, f))
+                    except Exception:
+                        pass
+            shutil.rmtree(path, ignore_errors=True)
+    except Exception:
+        pass
+    return freed
+
+def clean_disk(deep=False):
+    """deep=True cuma pas startup (browser mati) — boleh hapus cache profil Chromium."""
+    before = used_disk_mb()
+    freed = 0
+
+    # 1) Cache pip — aman total, cuma downloadan yang udah kepakai
+    freed += _rm(os.path.join(HOME, ".cache", "pip"))
+
+    # 2) __pycache__ di seluruh project
+    for pyc in glob.glob(os.path.join(PROJ, "**", "__pycache__"), recursive=True):
+        freed += _rm(pyc)
+
+    # 3) Screenshot debug yang umurnya > 2 hari (png di folder project,
+    #    bukan di session/ — cookies jangan disentuh)
+    cutoff = time.time() - 2 * 86400
+    for png in glob.glob(os.path.join(PROJ, "**", "*.png"), recursive=True):
+        if os.sep + "session" + os.sep in png:
+            continue
+        try:
+            if os.path.getmtime(png) < cutoff:
+                freed += _rm(png)
+        except Exception:
+            pass
+
+    # 4) Log activity: kalau > 2 MB, simpan 500 KB terakhir aja
+    for logname in ("bot_activity.log", "bot.log"):
+        logp = os.path.join(PROJ, logname)
+        try:
+            if os.path.isfile(logp) and os.path.getsize(logp) > 2 * 1024 * 1024:
+                with open(logp, "rb") as f:
+                    f.seek(-500 * 1024, 2)
+                    tail = f.read()
+                with open(logp, "wb") as f:
+                    f.write(tail)
+                freed += os.path.getsize(logp)  # approx
+        except Exception:
+            pass
+
+    # 5) Cache Chromium di browser_profile — HANYA kalau deep (browser mati)
+    if deep:
+        prof = os.path.join(PROJ, "session", "browser_profile")
+        rel = [
+            "Default/Cache", "Default/Code Cache", "Default/GPUCache",
+            "Default/ShaderCache", "Default/DawnCache", "Default/Crashpad",
+            "Default/blob_storage", "Default/Service Worker/CacheStorage",
+            "Default/Service Worker/ScriptCache",
+            "GrShaderCache", "ShaderCache", "component_cruiser_db",
+        ]
+        for r in rel:
+            freed += _rm(os.path.join(prof, r))
+
+    # 6) Kempeskan .git (git gc) — aman, cuma ngempeskan object lama
+    try:
+        subprocess.run(["git", "gc", "--prune=now", "-q"],
+                       cwd=PROJ, timeout=120,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception:
+        pass
+
+    after = used_disk_mb()
+    logger.info(f"🧹 Disk bersih: {before} MB → {after} MB (dibebas ~{max(0, before - after)} MB)")
+
+def disk_cleaner_thread():
+    while True:
+        time.sleep(3600)  # tiap 1 jam
+        try:
+            if used_disk_mb() > 800:  # cuma kerja kalau mepet kuota
+                clean_disk(deep=False)
+        except Exception:
+            pass
 
 # ---------------------------------------------------------------- main
 
 def main():
     ensure_chromium()
     ensure_system_libs()
+    clean_disk(deep=True)  # startup: browser masih mati, cache profil aman dihapus
+    threading.Thread(target=disk_cleaner_thread, daemon=True).start()
     
     from bot import TikTokBot  # import setelah logging siap
     bot = TikTokBot()
