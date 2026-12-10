@@ -108,58 +108,40 @@ class TikTokStealth:
 
     # ---------- aksi ----------
     async def search_videos(self, keyword, max_videos=10):
-        """Buka halaman search, tangkep respons API search, extrak href lengkap video."""
+        """Buka halaman search, ambil link video langsung dari DOM."""
         url = SEARCH_URL.format(q=keyword.replace(' ', '+'))
-        found = []
-        hrefs_found = []
-        api_blobs = []
+        hrefs = []
 
-        async def on_response(resp):
-            u = resp.url
-            if 'search' not in u or 'api' not in u:
-                return
-            try:
-                body = await resp.text()
-                if body and len(body) > 50:
-                    api_blobs.append(body)
-            except Exception:
-                pass
-
-        self.page.on('response', on_response)
         try:
             await self.page.goto(url, wait_until='domcontentloaded', timeout=45000)
-            for _ in range(12):
-                await self.page.wait_for_timeout(1000)
-                for body in api_blobs:
-                    body = body.replace('\\/', '/')
-                    for m in re.finditer(r'"(?:aw_?id|itemId|id)"\s*:\s*"?(\d{15,22})"?', body):
-                        vid = m.group(1)
-                        if vid not in found:
-                            found.append(vid)
-                    # href lengkap /@user/video/ID — lebih akurat dari ID doang
-                    for m in re.finditer(r'/(@[\w.\-]+)/video/(\d{15,22})', body):
-                        full = f"{m.group(1)}/video/{m.group(2)}"
-                        if full not in hrefs_found:
-                            hrefs_found.append(full)
-                if len(found) >= max_videos:
+            for _ in range(10):
+                await self.page.wait_for_timeout(1500)
+                try:
+                    links = await self.page.eval_on_selector_all(
+                        'a[href*="/video/"]',
+                        "els => els.map(e => e.getAttribute('href'))")
+                except Exception:
+                    links = []
+                for href in links:
+                    if not href:
+                        continue
+                    href = href.split('?')[0]  # buang parameter ?xxx
+                    if re.fullmatch(r'/@[\w.\-]+/video/\d{15,22}', href):
+                        if href not in hrefs:
+                            hrefs.append(href)
+                if len(hrefs) >= max_videos:
                     break
                 await self.page.mouse.wheel(0, random.randint(800, 1500))
-            if not found:
-                with open(f"debug_api_{keyword.replace(' ', '_')}.txt", "w") as f:
-                    for i, body in enumerate(api_blobs):
-                        f.write(f"===== respons {i} ({len(body)} byte) =====\n")
-                        f.write(body[:20000] + "\n\n")
-                logger.error(
-                    f"🔍 '{keyword}': 0 video — {len(api_blobs)} respons API "
-                    f"disimpan ke debug_api_{keyword.replace(' ', '_')}.txt")
+
+            if not hrefs:
+                await self.page.screenshot(path=f"debug_search_{keyword.replace(' ', '_')}.png")
+                logger.error(f"🔍 '{keyword}': 0 link video di halaman search")
             else:
-                logger.info(f"🔍 '{keyword}': ketemu {len(found)} video")
+                logger.info(f"🔍 '{keyword}': ketemu {len(hrefs)} link video")
         except Exception as e:
             logger.error(f"Search '{keyword}' gagal: {e}")
-        finally:
-            self.page.remove_listener('response', on_response)
-        return found[:max_videos], hrefs_found[:max_videos]
-
+        return hrefs[:max_videos]
+          
     async def open_video(self, video_path):
         """video_path bisa ID doang atau '/@user/video/ID'."""
         if video_path.startswith('@') or video_path.startswith('/'):
