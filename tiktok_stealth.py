@@ -346,16 +346,33 @@ class TikTokStealth:
             await self.page.wait_for_timeout(random.randint(600, 1200))
 
             # 5) Kirim: click normal -> force -> dispatch
-            btn = self.page.locator('button[data-e2e="comment-post-button"]').first
+            sent = False
+            btn = self.page.locator(
+                'button[data-e2e="comment-post-button"], '
+                'div[data-e2e="comment-post-button"], '
+                'button[data-e2e="post-button"], '
+                '[data-e2e="comment-post-button"]'
+            ).first
             try:
-                await btn.click(timeout=5000)
+                await btn.click(timeout=4000)
+                sent = True
             except Exception:
                 try:
                     await btn.click(timeout=3000, force=True)
+                    sent = True
                     logger.info("🖱️ Tombol kirim diklik (force)")
                 except Exception:
-                    await btn.dispatch_event("click")
-                    logger.info("🖱️ Tombol kirim di-dispatch via JS")
+                    try:
+                        await btn.dispatch_event("click")
+                        sent = True
+                        logger.info("🖱️ Tombol kirim di-dispatch via JS")
+                    except Exception:
+                        pass
+            if not sent:
+                # Fallback final: tekan Enter di kolom input (kirim komentar)
+                await box.click(timeout=3000, force=True)
+                await self.page.keyboard.press("Enter")
+                logger.info("⌨️ Komen dikirim via Enter")
             await self.page.wait_for_timeout(random.randint(1500, 2500))
 
             # 6) Verifikasi: teks kita muncul di daftar komentar
