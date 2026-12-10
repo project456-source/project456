@@ -108,46 +108,61 @@ class TikTokStealth:
 
     # ---------- aksi ----------
     async def search_videos(self, keyword, max_videos=10):
-        """Buka halaman search, extrak path video dari JSON tersemat di HTML."""
+        """Buka halaman search, tangkep respons API search, extrak path video."""
         url = SEARCH_URL.format(q=keyword.replace(' ', '+'))
         hrefs = []
+        bodies = []  # buat debug
 
+        def on_response(resp):
+            try:
+                u = resp.url
+                if 'search' in u or 'aweme' in u or 'item_list' in u:
+                    bodies.append((u, resp.text()))
+            except Exception:
+                pass
+
+        self.page.on('response', on_response)
         try:
             await self.page.goto(url, wait_until='domcontentloaded', timeout=45000)
-            html = ""
             for _ in range(10):
                 await self.page.wait_for_timeout(1500)
-                html = await self.page.content()
-                html = html.replace('\\/', '/')  # buka escape slash di JSON
-                for m in re.finditer(r'/(@[\w.\-]+)/video/(\d{15,22})', html):
-                    full = f"{m.group(1)}/video/{m.group(2)}"
-                    if full not in hrefs:
-                        hrefs.append(full)
+                for u, body in bodies:
+                    body = body.replace('\\/', '/')
+                    for m in re.finditer(r'/(@[\w.\-]+)/video/(\d{15,22})', body):
+                        full = f"{m.group(1)}/video/{m.group(2)}"
+                        if full not in hrefs:
+                            hrefs.append(full)
+                    # cadangan: kalau nggak ada path, ambil field ID mentah
+                    if not hrefs:
+                        for m in re.finditer(r'"(?:aw_id|itemId|id)"\s*:\s*"?(\d{15,22})', body):
+                            full = f"/video/{m.group(1)}"
+                            if full not in hrefs:
+                                hrefs.append(full)
                 if len(hrefs) >= max_videos:
                     break
                 await self.page.mouse.wheel(0, random.randint(800, 1500))
 
             tag = keyword.replace(' ', '_')
             if not hrefs:
-                # debug: cuma potongan yang mengandung pola path/ID, skip CSS
-                paths = re.findall(r'/@[\w.\-]+/video/\d{15,22}', html)
-                ids = re.findall(r'"(?:aw_id|itemId|id)"\s*:\s*"?\d{15,22}', html)
                 with open(f"debug_search_{tag}.txt", "w") as f:
-                    f.write(f"URL akhir: {self.page.url}\nHTML {len(html)} byte\n")
-                    f.write(f"path lengkap ketemu: {len(paths)}\n")
-                    f.write(f"field ID json ketemu: {len(ids)}\n")
-                    for p in paths[:20]:
-                        f.write(p + "\n")
-                    for i in ids[:20]:
-                        f.write(i + "\n")
+                    f.write(f"URL akhir: {self.page.url}\n")
+                    f.write(f"{len(bodies)} respons API ketangkep\n")
+                    for u, body in bodies[:10]:
+                        f.write(f"\n=== {u[:200]} ({len(body)} byte) ===\n")
+                        f.write(body[:3000] + "\n")
                 logger.error(
-                    f"🔍 '{keyword}': 0 path video — debug_search_{tag}.txt "
-                    f"(HTML {len(html)} byte, path {len(paths)}, id-json {len(ids)})"
+                    f"🔍 '{keyword}': 0 video — debug_search_{tag}.txt "
+                    f"({len(bodies)} respons API)"
                 )
             else:
                 logger.info(f"🔍 '{keyword}': ketemu {len(hrefs)} video")
         except Exception as e:
             logger.error(f"Search '{keyword}' gagal: {e}")
+        finally:
+            try:
+                self.page.remove_listener('response', on_response)
+            except Exception:
+                pass
         return hrefs[:max_videos]
           
     async def open_video(self, video_path):
