@@ -86,7 +86,6 @@ class TikTokBot:
                     if ok:
                         budget -= 1
                         self.db.bump_today_count()
-                        self.db.add_comment(video_id)
                         self.consecutive_failures = 0
                     else:
                         self.consecutive_failures += 1
@@ -114,8 +113,7 @@ class TikTokBot:
             if ok:
                 self.db.add_comment(video_id, keyword, text)
                 await self.stealth.save_session()
-                logger.info(f"✅ {self.db.get_today_count()}/{self.daily_limit} | "
-                            f"https://www.tiktok.com/@user/video/{video_id}")
+                logger.info(f"✅ {self.db.get_today_count()}/{self.daily_limit} | {video_id}")
             return ok
         except Exception as e:
             logger.error(f"Video {video_id} error: {e}")
