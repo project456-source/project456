@@ -714,7 +714,7 @@ class TikTokStealth:
                 )
                 if await captcha_after.count() > 0:
                     logger.warning("🧩 Captcha muncul SETELAH submit — coba solver all-in")
-                    await self.page.screenshot(path=f"screenshots/0captcha_submit_{videoid}.png")
+                    await self.page.screenshot(path=f"screenshots/0captcha_submit_{safe_name}.png")
                     self.last_error_captcha = True
 
                     if await self.solve_captcha(self.page):
