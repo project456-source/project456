@@ -9,13 +9,27 @@ import urllib.parse
 import requests as _rq
 
 async def kirim_screenshot(page, nama):
-    """Upload screenshot ke catbox, return URL-nya (muncul di log)."""
+    """Upload screenshot ke litterbox (cadangan: 0x0.st), return URL-nya di log."""
     try:
         data = await page.screenshot()
+        # coba 1: litterbox (temporary 72 jam)
+        try:
+            r = _rq.post(
+                "https://litterbox.catbox.moe/resources/internals/api.php",
+                data={"reqtype": "fileupload", "time": "72h"},
+                files={"fileToUpload": (f"{nama}.png", data, "image/png")},
+                timeout=30,
+            )
+            if r.text.strip().startswith("http"):
+                logger.info(f"📸 {nama}: {r.text.strip()}")
+                return
+        except Exception:
+            pass
+        # coba 2: 0x0.st (butuh header User-Agent, tanpa itu dia nolak)
         r = _rq.post(
-            "https://catbox.moe/user/api.php",
-            data={"reqtype": "fileupload"},
-            files={"fileToUpload": (f"{nama}.png", data, "image/png")},
+            "https://0x0.st",
+            files={"file": (f"{nama}.png", data, "image/png")},
+            headers={"User-Agent": "bot-tiktok/1.0"},
             timeout=30,
         )
         logger.info(f"📸 {nama}: {r.text.strip()}")
