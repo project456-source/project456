@@ -316,10 +316,25 @@ class TikTokStealth:
         """Komen lewat kolom input asli, dengan fallback klik berlapis anti overlay/inert.
         v11: debug screenshot ke catbox + verifikasi pakai teks komentar (bukan username)."""
         safe_name = re.sub(r'[^\w.-]', '_', video_id)
+        self.last_error_captcha = False
         try:
             # 0) Log halaman yang beneran di-load — mastiin bukan redirect login
             logger.info(f"🔎 Halaman sekarang: {self.page.url} | title: {await self.page.title()}")
             await kirim_screenshot(self.page, f"1buka_{safe_name}")
+
+            # 0b) Deteksi captcha challenge — kalau akun lagi di-challenge, jangan submit
+            try:
+                captcha_el = self.page.locator(
+                    '[class*="captcha"], [id*="captcha"], [class*="verify-bar"], '
+                    '[class*="slide"], [data-e2e="captcha"]'
+                )
+                if await captcha_el.count() > 0:
+                    logger.warning("🧩 Captcha muncul di halaman video — skip video ini, akun lagi di-challenge")
+                    await kirim_screenshot(self.page, f"0captcha_{safe_name}")
+                    self.last_error_captcha = True
+                    return False
+            except Exception:
+                pass
 
             # Cek cepat apakah pembuat video mematikan kolom komentar
             disabled_notice = self.page.locator(
