@@ -276,7 +276,17 @@ class TikTokStealth:
                     logger.info(f"⏭️ Skip video {video_id}: kolom komentar dinonaktifkan")
                     return False
 
-                shot = f"debug_fail_{video_id}.png"
+                safe_name = re.sub(r'[^\w.-]', '_', video_id)
+                try:
+                    vals = await self.page.locator('[data-e2e]').evaluate_all(
+                        "els => [...new Set(els.map(e => e.getAttribute('data-e2e')))]"
+                    )
+                    logger.info(f"🏷️ data-e2e di halaman: {vals}")
+                    logger.info(f"🔐 Login button: {await self.page.locator('[data-e2e=\"browse-login-button\"]').count()}")
+                    logger.info(f"📄 Judul: {await self.page.title()}")
+                except Exception as e:
+                    logger.info(f"Debug log gagal: {e}")
+                shot = f"debug_fail_{safe_name}.png"
                 try:
                     await self.page.screenshot(path=shot)
                 except Exception:
