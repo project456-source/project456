@@ -108,51 +108,44 @@ class TikTokStealth:
 
     # ---------- aksi ----------
     async def search_videos(self, keyword, max_videos=10):
-        """Buka halaman search, ambil link video dari DOM + debug lengkap."""
+        """Buka halaman search, extrak path video dari JSON tersemat di HTML."""
         url = SEARCH_URL.format(q=keyword.replace(' ', '+'))
         hrefs = []
-        all_hrefs = []
 
         try:
             await self.page.goto(url, wait_until='domcontentloaded', timeout=45000)
+            html = ""
             for _ in range(10):
                 await self.page.wait_for_timeout(1500)
-                try:
-                    links = await self.page.eval_on_selector_all(
-                        'a', "els => els.map(e => e.getAttribute('href') || '')")
-                except Exception:
-                    links = []
-                for href in links:
-                    if 'video' not in href:
-                        continue
-                    if href not in all_hrefs:
-                        all_hrefs.append(href)
-                    clean = href.split('?')[0]
-                    if re.fullmatch(r'/@[\w.\-]+/video/\d{15,22}', clean):
-                        if clean not in hrefs:
-                            hrefs.append(clean)
+                html = await self.page.content()
+                html = html.replace('\\/', '/')  # buka escape slash di JSON
+                for m in re.finditer(r'/(@[\w.\-]+)/video/(\d{15,22})', html):
+                    full = f"{m.group(1)}/video/{m.group(2)}"
+                    if full not in hrefs:
+                        hrefs.append(full)
                 if len(hrefs) >= max_videos:
                     break
                 await self.page.mouse.wheel(0, random.randint(800, 1500))
 
             tag = keyword.replace(' ', '_')
             if not hrefs:
-                html = await self.page.content()
+                # debug: cuma potongan yang mengandung pola path/ID, skip CSS
+                paths = re.findall(r'/@[\w.\-]+/video/\d{15,22}', html)
+                ids = re.findall(r'"(?:aw_id|itemId|id)"\s*:\s*"?\d{15,22}', html)
                 with open(f"debug_search_{tag}.txt", "w") as f:
-                    f.write(f"URL akhir: {self.page.url}\n")
-                    f.write(f"Judul: {await self.page.title()}\n")
-                    f.write(f"Panjang HTML: {len(html)}\n\n")
-                    f.write("=== semua href mengandung 'video' ===\n")
-                    for h in all_hrefs[:100]:
-                        f.write(h + "\n")
-                    f.write("\n=== potongan HTML ===\n")
-                    f.write(html[:15000])
-                await self.page.screenshot(path=f"debug_search_{tag}.png")
+                    f.write(f"URL akhir: {self.page.url}\nHTML {len(html)} byte\n")
+                    f.write(f"path lengkap ketemu: {len(paths)}\n")
+                    f.write(f"field ID json ketemu: {len(ids)}\n")
+                    for p in paths[:20]:
+                        f.write(p + "\n")
+                    for i in ids[:20]:
+                        f.write(i + "\n")
                 logger.error(
-                    f"🔍 '{keyword}': 0 link video — debug ke debug_search_{tag}.txt "
-                    f"(URL: {self.page.url}, HTML {len(html)} byte, {len(all_hrefs)} href 'video')")
+                    f"🔍 '{keyword}': 0 path video — debug_search_{tag}.txt "
+                    f"(HTML {len(html)} byte, path {len(paths)}, id-json {len(ids)})"
+                )
             else:
-                logger.info(f"🔍 '{keyword}': ketemu {len(hrefs)} link video")
+                logger.info(f"🔍 '{keyword}': ketemu {len(hrefs)} video")
         except Exception as e:
             logger.error(f"Search '{keyword}' gagal: {e}")
         return hrefs[:max_videos]
