@@ -712,17 +712,17 @@ class TikTokStealth:
                     '[class*="captcha"], [id*="captcha"], [class*="verify-bar"], '
                     '[class*="slide"], [data-e2e="captcha"]'
                 )
-            if await page.locator(CAPT_SEL).count() > 0:
-                logger.warning("🧩 Captcha muncul SETELAH submit — coba solver all-in")
-                await page.screenshot(path=f"screenshots/0captcha_submit_{videoid}.png")
-                self.last_error_captcha = True
+                if await captcha_after.count() > 0:
+                    logger.warning("🧩 Captcha muncul SETELAH submit — coba solver all-in")
+                    await self.page.screenshot(path=f"screenshots/0captcha_submit_{videoid}.png")
+                    self.last_error_captcha = True
 
-                if await self.solve_captcha(page):
-                    logger.info("🧩 Solver sukses — lanjut verifikasi komentar")
-                    await asyncio.sleep(random.uniform(1.5, 3.0))
-                    # jatuh ke blok reload/verifikasi komentar di bawahnya
-                else:
-                    return False
+                    if await self.solve_captcha(self.page):
+                        logger.info("🧩 Solver sukses — lanjut verifikasi komentar")
+                        await asyncio.sleep(random.uniform(1.5, 3.0))
+                        # jatuh ke blok reload/verifikasi komentar di bawahnya
+                    else:
+                        return False
             except Exception:
                 pass
             await self.page.wait_for_timeout(random.randint(1500, 2500))
