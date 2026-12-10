@@ -452,6 +452,19 @@ class TikTokStealth:
                 await box.click(timeout=3000, force=True)
                 await self.page.keyboard.press("Enter")
                 logger.info("⌨️ Komen dikirim via Enter")
+            # Cek captcha SETELAH submit — challenge sering baru muncul pas kirim
+            try:
+                captcha_after = self.page.locator(
+                    '[class*="captcha"], [id*="captcha"], [class*="verify-bar"], '
+                    '[class*="slide"], [data-e2e="captcha"]'
+                )
+                if await captcha_after.count() > 0:
+                    logger.warning("🧩 Captcha muncul SETELAH submit — komentar ditahan, tandai challenge")
+                    await kirim_screenshot(self.page, f"0captcha_submit_{safe_name}")
+                    self.last_error_captcha = True
+                    return False
+            except Exception:
+                pass
             await self.page.wait_for_timeout(random.randint(1500, 2500))
 
             # Screenshot setelah submit — komentar harusnya udah nongkrong di panel
