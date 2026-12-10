@@ -64,16 +64,17 @@ class TikTokBot:
         logger.info(f"🔥 Window aktif — budget {budget} komentar hari ini")
 
         await self.stealth.start()
+        captcha_stop = False
         try:
             for keyword in self.keywords:
-                if self._stop or budget <= 0:
+                if self._stop or budget <= 0 or captcha_stop:
                     break
 
                 videos = await self.stealth.search_videos(keyword)
                 for path in videos:
-                    if self._stop or budget <= 0:
+                    if self._stop or budget <= 0 or captcha_stop:
                         break
-                    video_id = path.rsplit('/', 1)[-1]  # ID buat cek database
+                    video_id = path.rsplit('/', 1)[-1]
                     if self.db.has_commented(video_id):
                         continue
 
@@ -83,6 +84,13 @@ class TikTokBot:
                         continue
 
                     ok = await self._comment_video(path, keyword)
+
+                    # Captcha dicek DULUAN, sebelum hitung gagal/cooldown
+                    if getattr(self.stealth, "last_error_captcha", False):
+                        logger.warning("🧩 Captcha terdeteksi — hentikan sisa window ini, tunggu challenge beres manual")
+                        captcha_stop = True
+                        break
+
                     if ok:
                         budget -= 1
                         self.db.bump_today_count()
@@ -96,7 +104,7 @@ class TikTokBot:
                             self.consecutive_failures = 0
                     await human_delay(self.min_delay, self.max_delay)
         finally:
-            await self.stealth.stop()  # browser TUTUP → RAM balik
+            await self.stealth.stop()
 
         left = self.scheduler.seconds_left_in_window()
         if left > 0 and not self._stop:
