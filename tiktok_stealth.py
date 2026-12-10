@@ -130,9 +130,9 @@ class TikTokStealth:
             await self.page.goto(url, wait_until='domcontentloaded', timeout=45000)
             for _ in range(12):
                 await self.page.wait_for_timeout(1000)
-                    for body in api_blobs:
-                        body = body.replace('\\/', '/')
-                        for m in re.finditer(r'"(?:aw_?id|itemId|id)"\s*:\s*"?(\d{15,22})"?', body):
+                for body in api_blobs:
+                    body = body.replace('\\/', '/')
+                    for m in re.finditer(r'"(?:aw_?id|itemId|id)"\s*:\s*"?(\d{15,22})"?', body):
                         vid = m.group(1)
                         if vid not in found:
                             found.append(vid)
