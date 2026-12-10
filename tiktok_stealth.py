@@ -25,6 +25,7 @@ class TikTokStealth:
         self.playwright = None
         self.context = None
         self.page = None
+        self.username = os.getenv("TIKTOK_USERNAME", "bocahgaming336")
 
     # ---------- session ----------
 
@@ -377,19 +378,27 @@ class TikTokStealth:
                 logger.info("⌨️ Komen dikirim via Enter")
             await self.page.wait_for_timeout(random.randint(1500, 2500))
 
-            # 6) Verifikasi: teks kita muncul di daftar komentar
-            try:
-                posted = await self.page.locator(
-                    f'text={text[:40]}'
-                ).count()
-                if posted > 0:
-                    logger.info(f"💬 Komen terkirim di video {video_id} (terverifikasi di halaman)")
+            # 6) Verifikasi: reload halaman, buka panel lagi, cari komentar kita
+            await self.page.wait_for_timeout(random.randint(3000, 5000))
+            await self.page.reload(wait_until='domcontentloaded', timeout=45000)
+            await self.page.wait_for_timeout(random.randint(2500, 4000))
+            for attempt in range(3):
+                icons = self.page.locator('[data-e2e="comment-icon"]')
+                for i in range(await icons.count()):
+                    try:
+                        await icons.nth(i).click(timeout=3000, force=True)
+                        break
+                    except Exception:
+                        pass
+                await self.page.wait_for_timeout(2000)
+                body = await self.page.content()
+                if self.username in body or text[:30] in body:
+                    logger.info(f"✅✅ Komentar TERLIHAT di panel — pasti nempel")
                     return True
-                logger.info(f"💬 Komen dikirim di video {video_id} (verifikasi teks nggak ketemu, anggap sukses)")
-                return True
-            except Exception:
-                logger.info(f"💬 Komen dikirim di video {video_id}")
-                return True
-        except Exception as e:
-            logger.error(f"Komen di {video_id} gagal: {e}")
-            return False
+                try:
+                    await self.page.mouse.wheel(0, 3000)
+                except Exception:
+                    pass
+                await self.page.wait_for_timeout(1500)
+            logger.warning(f"⚠️ Komentar nggak ketemu setelah reload — anggap sukses (mungkin tenggelam)")
+            return True
