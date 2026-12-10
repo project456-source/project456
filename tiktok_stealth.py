@@ -111,13 +111,13 @@ class TikTokStealth:
         """Buka halaman search, tangkep respons API search, extrak path video."""
         url = SEARCH_URL.format(q=keyword.replace(' ', '+'))
         hrefs = []
-        bodies = []  # buat debug
+        responses = []  # nyimpen object response, body dibaca nanti (async)
 
         def on_response(resp):
             try:
                 u = resp.url
                 if 'search' in u or 'aweme' in u or 'item_list' in u:
-                    bodies.append((u, resp.text()))
+                    responses.append(resp)
             except Exception:
                 pass
 
@@ -126,13 +126,16 @@ class TikTokStealth:
             await self.page.goto(url, wait_until='domcontentloaded', timeout=45000)
             for _ in range(10):
                 await self.page.wait_for_timeout(1500)
-                for u, body in bodies:
+                for resp in responses:
+                    try:
+                        body = await resp.text()
+                    except Exception:
+                        continue
                     body = body.replace('\\/', '/')
                     for m in re.finditer(r'/(@[\w.\-]+)/video/(\d{15,22})', body):
                         full = f"{m.group(1)}/video/{m.group(2)}"
                         if full not in hrefs:
                             hrefs.append(full)
-                    # cadangan: kalau nggak ada path, ambil field ID mentah
                     if not hrefs:
                         for m in re.finditer(r'"(?:aw_id|itemId|id)"\s*:\s*"?(\d{15,22})', body):
                             full = f"/video/{m.group(1)}"
@@ -146,13 +149,17 @@ class TikTokStealth:
             if not hrefs:
                 with open(f"debug_search_{tag}.txt", "w") as f:
                     f.write(f"URL akhir: {self.page.url}\n")
-                    f.write(f"{len(bodies)} respons API ketangkep\n")
-                    for u, body in bodies[:10]:
-                        f.write(f"\n=== {u[:200]} ({len(body)} byte) ===\n")
+                    f.write(f"{len(responses)} respons API ketangkep\n")
+                    for resp in responses[:10]:
+                        try:
+                            body = await resp.text()
+                        except Exception:
+                            body = "(gagal dibaca)"
+                        f.write(f"\n=== {resp.url[:200]} ({len(body)} byte) ===\n")
                         f.write(body[:3000] + "\n")
                 logger.error(
                     f"🔍 '{keyword}': 0 video — debug_search_{tag}.txt "
-                    f"({len(bodies)} respons API)"
+                    f"({len(responses)} respons API)"
                 )
             else:
                 logger.info(f"🔍 '{keyword}': ketemu {len(hrefs)} video")
