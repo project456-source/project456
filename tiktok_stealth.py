@@ -11,7 +11,7 @@ from playwright.async_api import async_playwright
 
 logger = logging.getLogger('TikTokBot')
 
-SEARCH_URL = "https://tiktok.com{q}"
+SEARCH_URL = "https://tiktok.com/search?q={q}"
 VIDEO_RE = re.compile(r'/(@[\w.\-]+)/video/(\d{15,22})')
 
 
