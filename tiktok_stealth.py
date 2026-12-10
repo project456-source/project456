@@ -266,9 +266,20 @@ class TikTokStealth:
                 'div[contenteditable="true"][data-e2e="comment-input"], '
                 'div[contenteditable="true"][role="textbox"], '
                 'div[contenteditable="true"][data-e2e="comment-input-box"]'
+                'div[contenteditable="true"]'
             ).first
 
             try:
+            # Buka panel komentar kalau belum kebuka
+            if await self.page.locator('[data-e2e="comment-input"]').count() == 0:
+                icon = self.page.locator('[data-e2e="comment-icon"]').first
+                if await icon.count() > 0:
+                    try:
+                        await icon.click(timeout=8000)
+                        logger.info("🖱️ Ikon komentar diklik")
+                    except Exception as e:
+                        logger.warning(f"Ikon komentar nggak bisa diklik: {e}")
+                    await self.page.wait_for_timeout(random.randint(1200, 2200))
                 await box.wait_for(state="visible", timeout=12000)
             except Exception:
                 # Cek ulang notice komentar mati setelah halaman selesai render
