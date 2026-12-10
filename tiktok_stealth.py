@@ -313,63 +313,76 @@ class TikTokStealth:
         await self.page.mouse.wheel(0, random.randint(300, 700))
         await self.page.wait_for_timeout(random.randint(1500, 3000))
 
-        # ==================== CAPTCHA SLIDER SOLVER (lokal, OpenCV) ====================
+    # ==================== CAPTCHA SOLVER ALL-IN (lokal, OpenCV) ====================
 
-    async def solve_slide_captcha(self, page, max_retry=3):
-        """Coba selesaikan captcha geser TikTok. True = berhasil di-drag,
-        False = gagal total (pemanggil lanjut ke perilaku lama)."""
+    async def solve_captcha(self, page, max_retry=3):
+        """Deteksi varian captcha → solve. True = berhasil, False = nyerah."""
         import asyncio as _aio
         for attempt in range(1, max_retry + 1):
             try:
-                ok = await self._solve_slide_once(page)
+                kind = await self._detect_captcha_kind(page)
+                logger.info(f"🧩 Varian captcha: {kind} (percobaan {attempt})")
+                if kind == "slide":
+                    ok = await self._solve_slide(page)
+                elif kind == "rotate":
+                    ok = await self._solve_rotate(page)
+                elif kind == "pick":
+                    ok = await self._solve_pick(page)
+                else:
+                    logger.warning("🧩 Varian captcha nggak kenalan — nyerah")
+                    return False
                 if ok:
-                    logger.info(f"🧩 Captcha geser solved (percobaan {attempt})")
+                    logger.info(f"🧩 Captcha solved ({kind}, percobaan {attempt})")
                     return True
-                logger.warning(f"🧩 Captcha geser: matching meleset (percobaan {attempt})")
+                logger.warning(f"🧩 Solver {kind} meleset (percobaan {attempt})")
             except Exception as e:
-                logger.warning(f"🧩 Captcha solver error: {e}")
+                logger.warning(f"🧩 Solver error: {e}")
             await _aio.sleep(random.uniform(1.5, 3.0))
-        logger.warning("🧩 Captcha geser: gagal semua percobaan")
+        logger.warning("🧩 Captcha: gagal semua percobaan")
         return False
 
-    async def _solve_slide_once(self, page):
+    async def _detect_captcha_kind(self, page):
+        """Tebak varian dari struktur DOM. Return: slide / rotate / pick / unknown."""
+        html = ""
+        try:
+            html = await page.evaluate(
+                """() => {
+                    const el = document.querySelector(
+                      '[data-e2e="captcha_container"], [class*="captcha"], [class*="verify"]');
+                    return el ? el.outerHTML.slice(0, 4000).toLowerCase() : "";
+                }"""
+            ) or ""
+        except Exception:
+            pass
+        if not html:
+            return "unknown"
+        if "rotate" in html or "drag" in html and "angle" in html:
+            return "rotate"
+        if any(k in html for k in ("select", "choose", "click the", "pick", "images", "grid")):
+            return "pick"
+        if any(k in html for k in ("slider", "slide", "drag", "puzzle", "notch", "verify-bar")):
+            return "slide"
+        return "unknown"
+
+    # ---------- varian 1: geser puzzle piece ----------
+
+    async def _solve_slide(self, page):
         import cv2
         import numpy as np
 
-        # --- 1) Temukan container captcha + tombol slider ---
-        captcha_el = None
-        for sel in ('[data-e2e="captcha_container"]',
-                    '[class*="captcha"] [class*="container"]',
-                    '[class*="verify-image"]',
-                    '[class*="captcha"]'):
-            captcha_el = page.locator(sel).first
-            try:
-                if await captcha_el.count() > 0 and await captcha_el.is_visible():
-                    break
-            except Exception:
-                captcha_el = None
-        if captcha_el is None:
+        captcha_el = await self._first_visible(page, (
+            '[data-e2e="captcha_container"]', '[class*="captcha"] [class*="container"]',
+            '[class*="verify-image"]', '[class*="captcha"]'))
+        slider_el = await self._first_visible(page, (
+            '[data-e2e="captcha-slider"]', '[class*="slider"]',
+            '[class*="slide-verify-slider"]', '[class*="btn"][class*="slide"]'))
+        if captcha_el is None or slider_el is None:
             return False
 
-        slider_el = None
-        for sel in ('[data-e2e="captcha-slider"]',
-                    '[class*="slider"]',
-                    '[class*="slide-verify-slider"]',
-                    '[class*="btn"][class*="slide"]'):
-            cand = page.locator(sel).first
-            try:
-                if await cand.count() > 0 and await cand.is_visible():
-                    slider_el = cand
-                    break
-            except Exception:
-                pass
-        if slider_el is None:
-            return False
-
-        # --- 2) Screenshot gambar captcha + tombol slider ---
         cap_bytes = await captcha_el.screenshot()
         slider_box = await slider_el.bounding_box()
-        if not slider_box:
+        cap_box = await captcha_el.bounding_box()
+        if not slider_box or not cap_box:
             return False
 
         img = cv2.imdecode(np.frombuffer(cap_bytes, np.uint8), cv2.IMREAD_COLOR)
@@ -377,28 +390,17 @@ class TikTokStealth:
             return False
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
         h, w = gray.shape
-
-        # --- 3) Edge detection: potongan puzzle (notch) vs piece ---
         edges = cv2.Canny(gray, 100, 200)
 
-        # Piece: blok puzzle yang nempel di sisi kiri gambar
-        piece_w = int(w * 0.18)
         piece_region = edges[:, :int(w * 0.30)]
-
-        # Notch: area yang harus dituju — cari di 40% kanan gambar
         search_x0 = int(w * 0.35)
         search_region = edges[:, search_x0:]
-
-        # Template = piece, target = seluruh area kanan
         res = cv2.matchTemplate(search_region, piece_region, cv2.TM_CCOEFF_NORMED)
         _minv, maxv, _minl, maxl = cv2.minMaxLoc(res)
-        if maxv < 0.35:  # matching nggak meyakinkan
+        if maxv < 0.35:
             return False
-        notch_x = search_x0 + maxl[1] + piece_w // 2   # pusat notch, koordinat gambar
-        piece_x = piece_region.shape[1] // 4           # perkiraan pusat piece di kiri
+        notch_x = search_x0 + maxl[1] + piece_region.shape[1] // 2
 
-        # --- 4) Konversi ke koordinat halaman ---
-        cap_box = await captcha_el.bounding_box()
         scale = cap_box["width"] / w
         target_x = cap_box["x"] + notch_x * scale
         start_x = slider_box["x"] + slider_box["width"] / 2
@@ -407,38 +409,163 @@ class TikTokStealth:
         if drag_dx <= 5:
             return False
 
-        # --- 5) Drag manusiawi: down → easing → overshoot → koreksi → up ---
         await page.mouse.move(start_x, start_y)
         await asyncio.sleep(random.uniform(0.15, 0.35))
         await page.mouse.down()
         await asyncio.sleep(random.uniform(0.10, 0.25))
-
         steps = random.randint(22, 32)
-        overshoot = random.uniform(4, 10)          # lewat sedikit, kayak tangan beneran
+        overshoot = random.uniform(4, 10)
         for i in range(1, steps + 1):
             t = i / steps
-            ease = 1 - (1 - t) ** 3                # ease-out cubic: cepat di awal, lambat di akhir
+            ease = 1 - (1 - t) ** 3
             x = start_x + (drag_dx + overshoot) * ease
             y = start_y + random.uniform(-2.0, 2.0) + math.sin(t * math.pi) * random.uniform(-1.5, 1.5)
             await page.mouse.move(x, y)
             await asyncio.sleep(random.uniform(0.004, 0.018))
-
-        # jeda "manusia membidik"
         await asyncio.sleep(random.uniform(0.12, 0.30))
-
-        # koreksi balik dari overshoot
-        back_steps = random.randint(4, 7)
-        for i in range(1, back_steps + 1):
-            t = i / back_steps
-            x = start_x + drag_dx + overshoot * (1 - t)
-            y = start_y + random.uniform(-1.0, 1.0)
-            await page.mouse.move(x, y)
+        for i in range(1, random.randint(4, 7) + 1):
+            t = i / 6
+            await page.mouse.move(start_x + drag_dx + overshoot * (1 - t),
+                                  start_y + random.uniform(-1.0, 1.0))
             await asyncio.sleep(random.uniform(0.02, 0.05))
-
-        await asyncio.sleep(random.uniform(0.10, 0.35))  # tahan sebentar sebelum lepas
+        await asyncio.sleep(random.uniform(0.10, 0.35))
         await page.mouse.up()
-        await asyncio.sleep(random.uniform(1.0, 2.0))    # kasih waktu server verifikasi
+        await asyncio.sleep(random.uniform(1.0, 2.0))
         return True
+
+    # ---------- varian 2: putar gambar sampai tegak ----------
+
+    async def _solve_rotate(self, page):
+        import cv2
+        import numpy as np
+
+        captcha_el = await self._first_visible(page, (
+            '[data-e2e="captcha_container"]', '[class*="captcha"] [class*="container"]',
+            '[class*="verify-image"]', '[class*="captcha"]'))
+        if captcha_el is None:
+            return False
+        cap_bytes = await captcha_el.screenshot()
+        img = cv2.imdecode(np.frombuffer(cap_bytes, np.uint8), cv2.IMREAD_COLOR)
+        if img is None:
+            return False
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+
+        # Cari sudut paling "tajam" — gambar tegak punya edge paling kuat
+        best_angle, best_score = 0, -1
+        for angle in range(0, 360, 5):
+            rot = np.rot90(gray, k=angle // 90) if angle % 90 == 0 else \
+                cv2.rotate(gray, {90: cv2.ROTATE_90_CLOCKWISE,
+                                  180: cv2.ROTATE_180,
+                                  270: cv2.ROTATE_90_COUNTERCLOCKWISE}[angle])
+            score = cv2.Laplacian(rot, cv2.CV_64F).var()
+            if score > best_score:
+                best_score, best_angle = score, angle
+        delta = best_angle % 90  # TikTok biasanya kelipatan 90°
+
+        # Drag slider memutar: asumsikan 100 px geser ≈ 90° (kalibrasi dari lebar slider)
+        slider_el = await self._first_visible(page, (
+            '[data-e2e="captcha-slider"]', '[class*="slider"]', '[class*="rotate"]'))
+        slider_box = await slider_el.bounding_box() if slider_el else None
+        if not slider_box:
+            return False
+        start_x = slider_box["x"] + slider_box["width"] / 2
+        start_y = slider_box["y"] + slider_box["height"] / 2
+        drag_dx = delta * random.uniform(1.0, 1.1)  # 1 px ≈ 1°, plus sedikit lebih
+
+        await page.mouse.move(start_x, start_y)
+        await asyncio.sleep(random.uniform(0.15, 0.30))
+        await page.mouse.down()
+        for i in range(1, 21):
+            t = i / 20
+            await page.mouse.move(start_x + drag_dx * (1 - (1 - t) ** 3),
+                                  start_y + random.uniform(-1.5, 1.5))
+            await asyncio.sleep(random.uniform(0.008, 0.02))
+        await asyncio.sleep(random.uniform(0.15, 0.35))
+        await page.mouse.up()
+        await asyncio.sleep(random.uniform(1.0, 2.0))
+        return True
+
+    # ---------- varian 3: pilih gambar yang cocok ----------
+
+    async def _solve_pick(self, page):
+        import cv2
+        import numpy as np
+
+        captcha_el = await self._first_visible(page, (
+            '[data-e2e="captcha_container"]', '[class*="captcha"] [class*="container"]',
+            '[class*="captcha"]'))
+        if captcha_el is None:
+            return False
+
+        # Target: gambar kecil di atas (biasanya elemen pertama / berlabel target)
+        target_el = await self._first_visible(page, (
+            '[class*="target"] img', '[class*="target"]', '[class*="example"] img'))
+        # Grid pilihan: semua img di dalam container captcha
+        grid = page.locator('[class*="captcha"] img, [class*="captcha"] [class*="image"]')
+        try:
+            n = await grid.count()
+        except Exception:
+            n = 0
+        if n < 2:
+            return False
+
+        target_bytes = await target_el.screenshot() if target_el else None
+        if not target_bytes:
+            return False
+        target = cv2.imdecode(np.frombuffer(target_bytes, np.uint8), cv2.IMREAD_GRAYSCALE)
+        if target is None:
+            return False
+        target = cv2.resize(target, (80, 80))
+
+        clicked = 0
+        for i in range(n):
+            try:
+                cell = grid.nth(i)
+                if not await cell.is_visible():
+                    continue
+                cell_bytes = await cell.screenshot()
+                cand = cv2.imdecode(np.frombuffer(cell_bytes, np.uint8), cv2.IMREAD_GRAYSCALE)
+                if cand is None:
+                    continue
+                cand = cv2.resize(cand, (80, 80))
+                score = cv2.matchTemplate(cand, target, cv2.TM_CCOEFF_NORMED)[0][0]
+                if score > 0.55:  # yakin ini gambar yang sama
+                    box = await cell.bounding_box()
+                    if not box:
+                        continue
+                    x = box["x"] + box["width"] / 2 + random.uniform(-3, 3)
+                    y = box["y"] + box["height"] / 2 + random.uniform(-3, 3)
+                    await page.mouse.move(x, y)
+                    await asyncio.sleep(random.uniform(0.15, 0.45))
+                    await page.mouse.click(x, y)
+                    clicked += 1
+                    await asyncio.sleep(random.uniform(0.3, 0.8))
+            except Exception:
+                continue
+        if clicked == 0:
+            return False
+        # Kalau ada tombol confirm/verify, klik
+        confirm = await self._first_visible(page, (
+            '[class*="confirm"]', '[class*="verify-btn"]', 'button[class*="primary"]'))
+        if confirm:
+            try:
+                await confirm.click(timeout=3000)
+            except Exception:
+                pass
+        await asyncio.sleep(random.uniform(1.0, 2.0))
+        return True
+
+    # ---------- helper ----------
+
+    async def _first_visible(self, page, selectors):
+        for sel in selectors:
+            try:
+                el = page.locator(sel).first
+                if await el.count() > 0 and await el.is_visible():
+                    return el
+            except Exception:
+                continue
+        return None
 
     async def post_comment(self, video_id, text):
         """Komen lewat kolom input asli, dengan fallback klik berlapis anti overlay/inert.
@@ -586,12 +713,11 @@ class TikTokStealth:
                     '[class*="slide"], [data-e2e="captcha"]'
                 )
             if await page.locator(CAPT_SEL).count() > 0:
-                logger.warning("🧩 Captcha muncul SETELAH submit — komentar ditahan, tandai challenge")
+                logger.warning("🧩 Captcha muncul SETELAH submit — coba solver all-in")
                 await page.screenshot(path=f"screenshots/0captcha_submit_{videoid}.png")
                 self.last_error_captcha = True
 
-                solved = await self.solve_slide_captcha(page)
-                if solved:
+                if await self.solve_captcha(page):
                     logger.info("🧩 Solver sukses — lanjut verifikasi komentar")
                     await asyncio.sleep(random.uniform(1.5, 3.0))
                     # jatuh ke blok reload/verifikasi komentar di bawahnya
