@@ -228,13 +228,13 @@ class TikTokStealth:
     async def open_video(self, video_path):
         """Buka halaman video menggunakan path '@user/video/ID'."""
         if video_path.startswith('http'):
-            url = video_path
+            base = video_path
         elif video_path.startswith('/'):
-            url = f"https://www.tiktok.com{video_path}"
+            base = f"https://www.tiktok.com{video_path}"
         elif video_path.startswith('@'):
-            url = f"https://www.tiktok.com/{video_path}"
+            base = f"https://www.tiktok.com/{video_path}"
         else:
-            url = f"https://tiktok.com{video_path}"
+            base = f"https://tiktok.com{video_path}"
 
         # Paksa render halaman video penuh (bukan overlay di atas feed)
         sep = '&' if '?' in base else '?'
