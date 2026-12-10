@@ -6,6 +6,22 @@ import random
 import re
 import urllib.parse
 
+import requests as _rq
+
+async def kirim_screenshot(page, nama):
+    """Upload screenshot ke catbox, return URL-nya (muncul di log)."""
+    try:
+        data = await page.screenshot()
+        r = _rq.post(
+            "https://catbox.moe/user/api.php",
+            data={"reqtype": "fileupload"},
+            files={"fileToUpload": (f"{nama}.png", data, "image/png")},
+            timeout=30,
+        )
+        logger.info(f"📸 {nama}: {r.text.strip()}")
+    except Exception as e:
+        logger.warning(f"📸 {nama} gagal diupload: {e}")
+
 from curl_cffi import requests as cf_requests
 from playwright.async_api import async_playwright
 
@@ -257,8 +273,14 @@ class TikTokStealth:
         await self.page.wait_for_timeout(random.randint(1500, 3000))
 
     async def post_comment(self, video_id, text):
-        """Komen lewat kolom input asli, dengan fallback klik berlapis anti overlay/inert."""
+        """Komen lewat kolom input asli, dengan fallback klik berlapis anti overlay/inert.
+        v11: debug screenshot ke catbox + verifikasi pakai teks komentar (bukan username)."""
+        safe_name = re.sub(r'[^\w.-]', '_', video_id)
         try:
+            # 0) Log halaman yang beneran di-load — mastiin bukan redirect login
+            logger.info(f"🔎 Halaman sekarang: {self.page.url} | title: {await self.page.title()}")
+            await kirim_screenshot(self.page, f"1buka_{safe_name}")
+
             # Cek cepat apakah pembuat video mematikan kolom komentar
             disabled_notice = self.page.locator(
                 'text=/Comments are turned off|Komentar dinonaktifkan|komentar dimatikan/i'
@@ -301,7 +323,6 @@ class TikTokStealth:
                 if await disabled_notice.count() > 0:
                     logger.info(f"⏭️ Skip video {video_id}: kolom komentar dinonaktifkan")
                     return False
-                safe_name = re.sub(r'[^\w.-]', '_', video_id)
                 try:
                     vals = await self.page.locator('[data-e2e]').evaluate_all(
                         "els => [...new Set(els.map(e => e.getAttribute('data-e2e')))]"
@@ -311,16 +332,15 @@ class TikTokStealth:
                     logger.info(f"📄 Judul: {await self.page.title()}")
                 except Exception as e:
                     logger.info(f"Debug log gagal: {e}")
-                shot = f"debug_fail_{safe_name}.png"
-                try:
-                    await self.page.screenshot(path=shot)
-                except Exception:
-                    pass
+                await kirim_screenshot(self.page, f"2panel_gagal_{safe_name}")
                 logger.error(
                     f"Komen di {video_id} gagal: comment input nggak muncul "
-                    f"(URL sekarang: {self.page.url}) — screenshot: {shot}"
+                    f"(URL sekarang: {self.page.url})"
                 )
                 return False
+
+            # Screenshot panel yang udah kebuka
+            await kirim_screenshot(self.page, f"2panel_{safe_name}")
 
             # 3) Fokuskan input: click normal -> force -> dispatch focus
             focused = False
@@ -378,8 +398,12 @@ class TikTokStealth:
                 logger.info("⌨️ Komen dikirim via Enter")
             await self.page.wait_for_timeout(random.randint(1500, 2500))
 
-            # 6) Verifikasi: reload halaman, buka panel lagi, cari komentar kita
-            await self.page.wait_for_timeout(random.randint(3000, 5000))
+            # Screenshot setelah submit — komentar harusnya udah nongkrong di panel
+            await kirim_screenshot(self.page, f"3submit_{safe_name}")
+
+            # 6) Verifikasi JUJUR: reload, buka panel lagi, cari TEKS komentar.
+            #    JANGAN cari self.username — bot login sebagai username itu, jadi
+            #    namanya muncul di kotak input/avatar/panel mana-mana (selalu "ketemu").
             await self.page.reload(wait_until='domcontentloaded', timeout=45000)
             await self.page.wait_for_timeout(random.randint(2500, 4000))
             for attempt in range(3):
@@ -392,16 +416,24 @@ class TikTokStealth:
                         pass
                 await self.page.wait_for_timeout(2000)
                 body = await self.page.content()
-                if self.username in body or text[:30] in body:
-                    logger.info(f"✅✅ Komentar TERLIHAT di panel — pasti nempel")
+                if text[:30] in body:
+                    logger.info(f"✅✅ Komentar TERLIHAT di panel — teks komentar ketemu, pasti nempel")
                     return True
                 try:
                     await self.page.mouse.wheel(0, 3000)
                 except Exception:
                     pass
                 await self.page.wait_for_timeout(1500)
-            logger.warning(f"⚠️ Komentar nggak ketemu setelah reload — anggap sukses (mungkin tenggelam)")
-            return True
+
+            # Gagal: log isi panel buat liat pesan error TikTok
+            logger.warning(f"⚠️ Komentar NGGAK ketemu setelah reload — post gagal atau shadow-hide")
+            try:
+                panel = self.page.locator('[data-e2e="comment-list"], [data-e2e="comment-input-box"]').first
+                logger.warning(f"🔎 Isi panel: {(await panel.inner_text())[:400]}")
+            except Exception:
+                pass
+            await kirim_screenshot(self.page, f"4verif_{safe_name}")
+            return False
         except Exception as e:
             logger.error(f"Komen di {video_id} gagal: {e}")
             return False
