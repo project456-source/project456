@@ -262,14 +262,6 @@ class TikTokStealth:
                 logger.info(f"⏭️ Skip video {video_id}: kolom komentar dinonaktifkan pembuat video")
                 return False
 
-            box = self.page.locator(
-                'div[contenteditable="true"][data-e2e="comment-input"], '
-                'div[contenteditable="true"][role="textbox"], '
-                'div[contenteditable="true"][data-e2e="comment-input-box"]'
-                'div[contenteditable="true"]'
-            ).first
-
-            try:
             # Buka panel komentar kalau belum kebuka
             if await self.page.locator('[data-e2e="comment-input"]').count() == 0:
                 icon = self.page.locator('[data-e2e="comment-icon"]').first
@@ -280,6 +272,15 @@ class TikTokStealth:
                     except Exception as e:
                         logger.warning(f"Ikon komentar nggak bisa diklik: {e}")
                     await self.page.wait_for_timeout(random.randint(1200, 2200))
+
+            box = self.page.locator(
+                'div[contenteditable="true"][data-e2e="comment-input"], '
+                'div[contenteditable="true"][role="textbox"], '
+                'div[contenteditable="true"][data-e2e="comment-input-box"], '
+                'div[contenteditable="true"]'
+            ).first
+
+            try:
                 await box.wait_for(state="visible", timeout=12000)
             except Exception:
                 # Cek ulang notice komentar mati setelah halaman selesai render
