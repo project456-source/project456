@@ -108,9 +108,10 @@ class TikTokStealth:
 
     # ---------- aksi ----------
     async def search_videos(self, keyword, max_videos=10):
-        """Buka halaman search, ambil link video langsung dari DOM."""
+        """Buka halaman search, ambil link video dari DOM + debug lengkap."""
         url = SEARCH_URL.format(q=keyword.replace(' ', '+'))
         hrefs = []
+        all_hrefs = []
 
         try:
             await self.page.goto(url, wait_until='domcontentloaded', timeout=45000)
@@ -118,24 +119,38 @@ class TikTokStealth:
                 await self.page.wait_for_timeout(1500)
                 try:
                     links = await self.page.eval_on_selector_all(
-                        'a[href*="/video/"]',
-                        "els => els.map(e => e.getAttribute('href'))")
+                        'a', "els => els.map(e => e.getAttribute('href') || '')")
                 except Exception:
                     links = []
                 for href in links:
-                    if not href:
+                    if 'video' not in href:
                         continue
-                    href = href.split('?')[0]  # buang parameter ?xxx
-                    if re.fullmatch(r'/@[\w.\-]+/video/\d{15,22}', href):
-                        if href not in hrefs:
-                            hrefs.append(href)
+                    if href not in all_hrefs:
+                        all_hrefs.append(href)
+                    clean = href.split('?')[0]
+                    if re.fullmatch(r'/@[\w.\-]+/video/\d{15,22}', clean):
+                        if clean not in hrefs:
+                            hrefs.append(clean)
                 if len(hrefs) >= max_videos:
                     break
                 await self.page.mouse.wheel(0, random.randint(800, 1500))
 
+            tag = keyword.replace(' ', '_')
             if not hrefs:
-                await self.page.screenshot(path=f"debug_search_{keyword.replace(' ', '_')}.png")
-                logger.error(f"🔍 '{keyword}': 0 link video di halaman search")
+                html = await self.page.content()
+                with open(f"debug_search_{tag}.txt", "w") as f:
+                    f.write(f"URL akhir: {self.page.url}\n")
+                    f.write(f"Judul: {await self.page.title()}\n")
+                    f.write(f"Panjang HTML: {len(html)}\n\n")
+                    f.write("=== semua href mengandung 'video' ===\n")
+                    for h in all_hrefs[:100]:
+                        f.write(h + "\n")
+                    f.write("\n=== potongan HTML ===\n")
+                    f.write(html[:15000])
+                await self.page.screenshot(path=f"debug_search_{tag}.png")
+                logger.error(
+                    f"🔍 '{keyword}': 0 link video — debug ke debug_search_{tag}.txt "
+                    f"(URL: {self.page.url}, HTML {len(html)} byte, {len(all_hrefs)} href 'video')")
             else:
                 logger.info(f"🔍 '{keyword}': ketemu {len(hrefs)} link video")
         except Exception as e:
