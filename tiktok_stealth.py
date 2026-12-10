@@ -723,8 +723,8 @@ class TikTokStealth:
                         # jatuh ke blok reload/verifikasi komentar di bawahnya
                     else:
                         return False
-                    except Exception as e:
-                        logger.warning(f"🧩 Blok captcha error: {type(e).__name__}: {e}")
+            except Exception as e:
+                logger.warning(f"🧩 Blok captcha error: {type(e).__name__}: {e}")
 
             await self.page.wait_for_timeout(random.randint(1500, 2500))
 
