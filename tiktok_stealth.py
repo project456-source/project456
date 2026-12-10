@@ -5,6 +5,7 @@ import os
 import random
 import re
 import urllib.parse
+import requests as _rq
 
 import base64 as _b64
 
