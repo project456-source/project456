@@ -6,18 +6,32 @@ import random
 import re
 import urllib.parse
 
-import requests as _rq
+import base64 as _b64
 
 async def kirim_screenshot(page, nama):
-    """Upload screenshot ke litterbox (cadangan: 0x0.st), return URL-nya di log."""
+    """Upload screenshot ke beberapa host cadangan; terakhir ke repo GitHub sendiri."""
     try:
         data = await page.screenshot()
-        # coba 1: litterbox (temporary 72 jam)
+        # coba 1: tmpfiles.org
         try:
             r = _rq.post(
-                "https://litterbox.catbox.moe/resources/internals/api.php",
-                data={"reqtype": "fileupload", "time": "72h"},
-                files={"fileToUpload": (f"{nama}.png", data, "image/png")},
+                "https://tmpfiles.org/api/v1/upload",
+                files={"file": (f"{nama}.png", data, "image/png")},
+                timeout=30,
+            )
+            if '"url"' in r.text:
+                link = r.text.split('"url":"')[1].split('"')[0]
+                link = link.replace("tmpfiles.org/", "tmpfiles.org/dl/")
+                logger.info(f"📸 {nama}: {link}")
+                return
+        except Exception:
+            pass
+        # coba 2: 0x0.st
+        try:
+            r = _rq.post(
+                "https://0x0.st",
+                files={"file": (f"{nama}.png", data, "image/png")},
+                headers={"User-Agent": "Mozilla/5.0 bot-tiktok"},
                 timeout=30,
             )
             if r.text.strip().startswith("http"):
@@ -25,16 +39,27 @@ async def kirim_screenshot(page, nama):
                 return
         except Exception:
             pass
-        # coba 2: 0x0.st (butuh header User-Agent, tanpa itu dia nolak)
-        r = _rq.post(
-            "https://0x0.st",
-            files={"file": (f"{nama}.png", data, "image/png")},
-            headers={"User-Agent": "bot-tiktok/1.0"},
-            timeout=30,
-        )
-        logger.info(f"📸 {nama}: {r.text.strip()}")
+        # coba 3: commit langsung ke repo GitHub (pasti jalan, hosting bisa akses GitHub)
+        token = os.getenv("GITHUB_TOKEN", "")
+        if token:
+            path = f"debug/{nama}.png"
+            r = _rq.put(
+                f"https://api.github.com/repos/project456-source/project456/contents/{path}",
+                headers={"Authorization": f"Bearer {token}",
+                         "Accept": "application/vnd.github+json"},
+                json={"message": f"debug screenshot {nama}",
+                      "content": _b64.b64encode(data).decode(),
+                      "branch": "main"},
+                timeout=30,
+            )
+            if r.status_code in (200, 201):
+                logger.info(f"📸 {nama}: https://github.com/project456-source/project456/blob/main/{path}")
+                return
+            logger.warning(f"📸 GitHub upload gagal ({r.status_code}): {r.text[:200]}")
+        else:
+            logger.warning("📸 semua host gagal dan GITHUB_TOKEN nggak di-set")
     except Exception as e:
-        logger.warning(f"📸 {nama} gagal diupload: {e}")
+        logger.warning(f"📸 {nama} gagal total: {e}")
 
 from curl_cffi import requests as cf_requests
 from playwright.async_api import async_playwright
