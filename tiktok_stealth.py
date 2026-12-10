@@ -108,15 +108,15 @@ class TikTokStealth:
 
     # ---------- aksi ----------
     async def search_videos(self, keyword, max_videos=10):
-        """Buka halaman search, tangkep respons API search, extrak path video."""
+        """Buka halaman search, potret SEMUA respons JSON, extrak ID video."""
         url = SEARCH_URL.format(q=keyword.replace(' ', '+'))
         hrefs = []
         responses = []
 
         def on_response(resp):
             try:
-                u = resp.url
-                if 'search' in u or 'aweme' in u or 'item_list' in u:
+                ct = resp.headers.get('content-type', '')
+                if 'json' in ct or 'javascript' in ct:
                     responses.append(resp)
             except Exception:
                 pass
@@ -131,13 +131,23 @@ class TikTokStealth:
                         body = await resp.text()
                     except Exception:
                         continue
+                    if len(body) < 500:
+                        continue
                     body = body.replace('\\/', '/')
-                    # CUMA path lengkap /@user/video/ID — ID doang itu video
-                    # rekomendasi lain, sering 404
+                    # 1) path lengkap /@user/video/ID — paling bagus
                     for m in re.finditer(r'/(@[\w.\-]+)/video/(\d{15,22})', body):
                         full = f"{m.group(1)}/video/{m.group(2)}"
                         if full not in hrefs:
                             hrefs.append(full)
+                    # 2) field ID mentah di JSON search result
+                    for m in re.finditer(
+                        r'"(?:aw_id|itemId|id|awemeId|video_id)"\s*:\s*"?(\d{15,22})"?', body
+                    ):
+                        full = f"/video/{m.group(1)}"
+                        if full not in hrefs:
+                            hrefs.append(full)
+                    if len(hrefs) >= max_videos:
+                        break
                 if len(hrefs) >= max_videos:
                     break
                 await self.page.mouse.wheel(0, random.randint(800, 1500))
@@ -146,17 +156,18 @@ class TikTokStealth:
             if not hrefs:
                 with open(f"debug_search_{tag}.txt", "w") as f:
                     f.write(f"URL akhir: {self.page.url}\n")
-                    f.write(f"{len(responses)} respons API ketangkep\n")
-                    for resp in responses[:10]:
+                    f.write(f"{len(responses)} respons JSON ketangkep\n")
+                    for resp in responses:
                         try:
                             body = await resp.text()
                         except Exception:
                             body = "(gagal dibaca)"
-                        f.write(f"\n=== {resp.url[:200]} ({len(body)} byte) ===\n")
-                        f.write(body[:3000] + "\n")
+                        if len(body) >= 500:
+                            f.write(f"\n=== {resp.url[:250]} ({len(body)} byte) ===\n")
+                            f.write(body[:2000] + "\n")
                 logger.error(
-                    f"🔍 '{keyword}': 0 path /@user/video — debug_search_{tag}.txt "
-                    f"({len(responses)} respons API)"
+                    f"🔍 '{keyword}': 0 video — debug_search_{tag}.txt "
+                    f"({len(responses)} respons JSON)"
                 )
             else:
                 logger.info(f"🔍 '{keyword}': ketemu {len(hrefs)} video")
