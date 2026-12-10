@@ -264,14 +264,25 @@ class TikTokStealth:
 
             # Buka panel komentar kalau belum kebuka
             if await self.page.locator('[data-e2e="comment-input"]').count() == 0:
-                icon = self.page.locator('[data-e2e="comment-icon"]').first
-                if await icon.count() > 0:
+                icons = self.page.locator('[data-e2e="comment-icon"]')
+                clicked = False
+                for i in range(await icons.count()):
+                    icon = icons.nth(i)
                     try:
-                        await icon.click(timeout=8000)
-                        logger.info("🖱️ Ikon komentar diklik")
-                    except Exception as e:
-                        logger.warning(f"Ikon komentar nggak bisa diklik: {e}")
-                    await self.page.wait_for_timeout(random.randint(1200, 2200))
+                        await icon.click(timeout=4000, force=True)
+                        clicked = True
+                        logger.info(f"🖱️ Ikon komentar diklik (force, index {i})")
+                        break
+                    except Exception:
+                        try:
+                            await icon.dispatch_event("click")
+                            clicked = True
+                            logger.info(f"🖱️ Ikon komentar dispatch (index {i})")
+                            break
+                        except Exception as e:
+                            logger.warning(f"Ikon index {i} gagal: {e}")
+                if clicked:
+                    await self.page.wait_for_timeout(random.randint(1500, 2500))
 
             box = self.page.locator(
                 'div[contenteditable="true"][data-e2e="comment-input"], '
