@@ -111,7 +111,7 @@ class TikTokStealth:
         """Buka halaman search, tangkep respons API search, extrak path video."""
         url = SEARCH_URL.format(q=keyword.replace(' ', '+'))
         hrefs = []
-        responses = []  # nyimpen object response, body dibaca nanti (async)
+        responses = []
 
         def on_response(resp):
             try:
@@ -132,15 +132,12 @@ class TikTokStealth:
                     except Exception:
                         continue
                     body = body.replace('\\/', '/')
+                    # CUMA path lengkap /@user/video/ID — ID doang itu video
+                    # rekomendasi lain, sering 404
                     for m in re.finditer(r'/(@[\w.\-]+)/video/(\d{15,22})', body):
                         full = f"{m.group(1)}/video/{m.group(2)}"
                         if full not in hrefs:
                             hrefs.append(full)
-                    if not hrefs:
-                        for m in re.finditer(r'"(?:aw_id|itemId|id)"\s*:\s*"?(\d{15,22})', body):
-                            full = f"/video/{m.group(1)}"
-                            if full not in hrefs:
-                                hrefs.append(full)
                 if len(hrefs) >= max_videos:
                     break
                 await self.page.mouse.wheel(0, random.randint(800, 1500))
@@ -158,7 +155,7 @@ class TikTokStealth:
                         f.write(f"\n=== {resp.url[:200]} ({len(body)} byte) ===\n")
                         f.write(body[:3000] + "\n")
                 logger.error(
-                    f"🔍 '{keyword}': 0 video — debug_search_{tag}.txt "
+                    f"🔍 '{keyword}': 0 path /@user/video — debug_search_{tag}.txt "
                     f"({len(responses)} respons API)"
                 )
             else:
