@@ -4,14 +4,15 @@ import logging
 import os
 import random
 import re
+import urllib.parse
 
 from curl_cffi import requests as cf_requests
 from playwright.async_api import async_playwright
 
 logger = logging.getLogger('TikTokBot')
 
-SEARCH_URL = "https://www.tiktok.com/search/video?q={q}"
-VIDEO_RE = re.compile(r'@(?:[\w.\-]+)/video/(\d+)')
+SEARCH_URL = "https://tiktok.com{q}"
+VIDEO_RE = re.compile(r'/(@[\w.\-]+)/video/(\d{15,22})')
 
 
 class TikTokStealth:
@@ -32,7 +33,7 @@ class TikTokStealth:
             logger.warning("⚠️ cookies.json belum ada — harus login manual sekali")
             return False
         try:
-            with open(self.cookies_path) as f:
+            with open(self.cookies_path, encoding='utf-8') as f:
                 data = json.load(f)
             return bool(data)
         except (json.JSONDecodeError, OSError) as e:
@@ -44,55 +45,89 @@ class TikTokStealth:
             return
         try:
             cookies = await self.context.cookies()
-            with open(self.cookies_path, 'w') as f:
-                json.dump(cookies, f)
-            logger.info(f"💾 Session disimpan ({len(cookies)} cookies)")
+            if cookies:
+                with open(self.cookies_path, 'w', encoding='utf-8') as f:
+                    json.dump(cookies, f, indent=2)
+                logger.info(f"💾 Session disimpan ({len(cookies)} cookies)")
         except OSError as e:
             logger.error(f"Gagal save session: {e}")
 
     def keepalive_ping(self):
-        """Ping ringan via curl_cffi biar session nggak basi. Ringan: 1 request."""
+        """Ping ringan via curl_cffi DENGAN cookies sesi agar session tetap aktif."""
+        cookie_dict = {}
+        if os.path.exists(self.cookies_path):
+            try:
+                with open(self.cookies_path, encoding='utf-8') as f:
+                    raw_cookies = json.load(f)
+                for c in raw_cookies:
+                    if 'tiktok.com' in c.get('domain', ''):
+                        cookie_dict[c['name']] = c['value']
+            except Exception as e:
+                logger.warning(f"Gagal baca cookies untuk keepalive: {e}")
+
         try:
             r = cf_requests.get(
-                "https://www.tiktok.com/",
+                "https://tiktok.com",
+                cookies=cookie_dict,
                 impersonate="chrome",
                 timeout=15,
             )
-            logger.info(f"📡 Keep-alive ping: HTTP {r.status_code}")
+            logger.info(f"📡 Keep-alive ping (dengan cookies): HTTP {r.status_code}")
             return r.status_code == 200
         except Exception as e:
             logger.warning(f"Keep-alive gagal: {e}")
             return False
 
     # ---------- browser ----------
+
     async def start(self):
         self.playwright = await async_playwright().start()
         libs_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "libs")
         env = {**os.environ, "LD_LIBRARY_PATH": os.path.join(libs_dir, "usr/lib/x86_64-linux-gnu")}
+
         self.context = await self.playwright.chromium.launch_persistent_context(
             self.profile_dir,
             headless=True,
             env=env,
             viewport={'width': 1366, 'height': 768},
-            user_agent=('Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
-                        'AppleWebKit/537.36 (KHTML, like Gecko) '
-                        'Chrome/131.0.0.0 Safari/537.36'),
+            user_agent=(
+                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
+                'AppleWebKit/537.36 (KHTML, like Gecko) '
+                'Chrome/131.0.0.0 Safari/537.36'
+            ),
             locale='id-ID',
             timezone_id='Asia/Jakarta',
-            args=['--no-sandbox', '--disable-dev-shm-usage',
-                  '--disable-gpu', '--memory-pressure-off'],
+            args=[
+                '--no-sandbox',
+                '--disable-dev-shm-usage',
+                '--disable-gpu',
+                '--memory-pressure-off',
+                '--disable-blink-features=AutomationControlled',
+            ],
         )
-        self.page = await self.context.new_page()
-        # inject cookies hasil export browser lokal
-        if os.path.exists(self.cookies_path):
+
+        # Sembunyikan jejak webdriver agar halaman /search tidak disembunyikan TikTok
+        await self.context.add_init_script(
+            "Object.defineProperty(navigator, 'webdriver', {get: () => undefined});"
+        )
+
+        self.page = self.context.pages[0] if self.context.pages else await self.context.new_page()
+
+        # Inject cookies hanya jika browser_profile belum memiliki sessionid aktif
+        existing_cookies = await self.context.cookies("https://tiktok.com")
+        has_active_session = any(c.get('name') == 'sessionid' for c in existing_cookies)
+
+        if not has_active_session and os.path.exists(self.cookies_path):
             try:
-                with open(self.cookies_path) as f:
+                with open(self.cookies_path, encoding='utf-8') as f:
                     cookies = json.load(f)
                 if cookies:
                     await self.context.add_cookies(cookies)
-                    logger.info(f"🍪 {len(cookies)} cookies diinject ke browser")
+                    logger.info(f"🍪 {len(cookies)} cookies awal diinject ke browser")
             except (json.JSONDecodeError, OSError) as e:
                 logger.error(f"Gagal inject cookies: {e}")
+        elif has_active_session:
+            logger.info("🔑 Menggunakan sesi aktif dari browser_profile")
 
     async def stop(self):
         await self.save_session()
@@ -103,116 +138,144 @@ class TikTokStealth:
                 await self.playwright.stop()
         except Exception as e:
             logger.warning(f"Stop browser: {e}")
-        self.context = self.page = None
+        self.context = None
+        self.page = None
         self.playwright = None
 
     # ---------- aksi ----------
+
     async def search_videos(self, keyword, max_videos=10):
-        """Buka halaman search, potret SEMUA respons JSON, extrak ID video."""
-        url = SEARCH_URL.format(q=keyword.replace(' ', '+'))
+        """Buka halaman search, tangkap API search JSON + fallback DOM link."""
+        encoded_q = urllib.parse.quote(keyword)
+        url = SEARCH_URL.format(q=encoded_q)
         hrefs = []
-        responses = []
+        raw_logs = []
 
-        def on_response(resp):
-            try:
-                ct = resp.headers.get('content-type', '')
-                if 'json' in ct or 'javascript' in ct:
-                    responses.append(resp)
-            except Exception:
-                pass
+        async def handle_response(resp):
+            if any(k in resp.url for k in ['/api/search/', '/api/recommend/', 'item_list']):
+                try:
+                    if resp.status != 200:
+                        return
+                    data = await resp.json()
+                    raw_logs.append(f"{resp.url[:120]} -> 200 OK")
 
-        self.page.on('response', on_response)
+                    items = data.get('data') or data.get('item_list') or []
+                    for entry in items:
+                        if not isinstance(entry, dict):
+                            continue
+                        item = entry.get('item', entry)
+                        if not isinstance(item, dict):
+                            continue
+                        vid = str(item.get('id', ''))
+                        author = item.get('author', {}).get('uniqueId') if isinstance(item.get('author'), dict) else None
+
+                        # Hanya simpan jika format @username dan ID video lengkap (15-22 digit)
+                        if author and re.fullmatch(r'\d{15,22}', vid):
+                            full = f"@{author}/video/{vid}"
+                            if full not in hrefs:
+                                hrefs.append(full)
+                except Exception:
+                    pass
+
+        self.page.on('response', handle_response)
         try:
             await self.page.goto(url, wait_until='domcontentloaded', timeout=45000)
-            for _ in range(10):
-                await self.page.wait_for_timeout(1500)
-                for resp in responses:
-                    try:
-                        body = await resp.text()
-                    except Exception:
-                        continue
-                    if len(body) < 500:
-                        continue
-                    body = body.replace('\\/', '/')
-                    # 1) path lengkap /@user/video/ID — paling bagus
-                    for m in re.finditer(r'/(@[\w.\-]+)/video/(\d{15,22})', body):
+            await self.page.wait_for_timeout(3000)
+
+            # Deteksi dini jika sesi kedaluwarsa atau kena captcha
+            if "login" in self.page.url or await self.page.locator('#captcha-verify-container-main-page').count() > 0:
+                logger.warning("⚠️ Halaman search tertahan Login / Captcha! Perbarui cookies.json")
+
+            for _ in range(8):
+                # Fallback DOM: ambil semua elemen <a href="/@user/video/123..."> yang sudah ter-render
+                dom_links = await self.page.evaluate('''() => {
+                    return Array.from(document.querySelectorAll('a[href*="/video/"]'))
+                        .map(a => a.getAttribute('href'));
+                }''')
+                for link in dom_links:
+                    m = VIDEO_RE.search(link or '')
+                    if m:
                         full = f"{m.group(1)}/video/{m.group(2)}"
                         if full not in hrefs:
                             hrefs.append(full)
-                    # 2) field ID mentah di JSON search result
-                    for m in re.finditer(
-                        r'"(?:aw_id|itemId|id|awemeId|video_id)"\s*:\s*"?(\d{15,22})"?', body
-                    ):
-                        full = f"/video/{m.group(1)}"
-                        if full not in hrefs:
-                            hrefs.append(full)
-                    if len(hrefs) >= max_videos:
-                        break
+
                 if len(hrefs) >= max_videos:
                     break
-                await self.page.mouse.wheel(0, random.randint(800, 1500))
 
-            tag = keyword.replace(' ', '_')
+                await self.page.mouse.wheel(0, random.randint(900, 1600))
+                await self.page.wait_for_timeout(2000)
+
+            tag = re.sub(r'[^\w\-]', '_', keyword)
             if not hrefs:
-                with open(f"debug_search_{tag}.txt", "w") as f:
+                await self.page.screenshot(path=f"debug_search_{tag}.png")
+                with open(f"debug_search_{tag}.txt", "w", encoding='utf-8') as f:
                     f.write(f"URL akhir: {self.page.url}\n")
-                    f.write(f"{len(responses)} respons JSON ketangkep\n")
-                    for resp in responses:
-                        try:
-                            body = await resp.text()
-                        except Exception:
-                            body = "(gagal dibaca)"
-                        if len(body) >= 500:
-                            f.write(f"\n=== {resp.url[:250]} ({len(body)} byte) ===\n")
-                            f.write(body[:2000] + "\n")
+                    f.write(f"API ketangkep: {raw_logs}\n")
                 logger.error(
-                    f"🔍 '{keyword}': 0 video — debug_search_{tag}.txt "
-                    f"({len(responses)} respons JSON)"
+                    f"🔍 '{keyword}': 0 video — cek debug_search_{tag}.png & .txt"
                 )
             else:
-                logger.info(f"🔍 '{keyword}': ketemu {len(hrefs)} video")
+                logger.info(f"🔍 '{keyword}': ketemu {len(hrefs)} video valid")
         except Exception as e:
             logger.error(f"Search '{keyword}' gagal: {e}")
         finally:
             try:
-                self.page.remove_listener('response', on_response)
+                self.page.remove_listener('response', handle_response)
             except Exception:
                 pass
         return hrefs[:max_videos]
-          
+
     async def open_video(self, video_path):
-        """video_path bisa ID doang atau '/@user/video/ID'."""
-        if video_path.startswith('@') or video_path.startswith('/'):
-            url = f"https://www.tiktok.com{video_path if video_path.startswith('/') else '/' + video_path}"
+        """Buka halaman video menggunakan path '@user/video/ID'."""
+        if video_path.startswith('http'):
+            url = video_path
+        elif video_path.startswith('/'):
+            url = f"https://www.tiktok.com{video_path}"
+        elif video_path.startswith('@'):
+            url = f"https://www.tiktok.com/{video_path}"
         else:
-            url = f"https://www.tiktok.com/video/{video_path}"
+            url = f"https://tiktok.com{video_path}"
+
         await self.page.goto(url, wait_until='domcontentloaded', timeout=45000)
-        await self.page.wait_for_timeout(random.randint(2000, 4000))
+        await self.page.wait_for_timeout(random.randint(2000, 3500))
         final = self.page.url
         if '/404' in final:
             logger.warning(f"❌ 404 beneran: dibuka {url} → mendarat di {final}")
             return False
         logger.info(f"✅ Buka video OK: {final}")
         return True
-
+        
     async def watch_and_scroll(self):
         """Nonton dulu bentar + scroll — perilaku manusia sebelum komen."""
-        await self.page.wait_for_timeout(random.randint(4000, 9000))
+        await self.page.wait_for_timeout(random.randint(3500, 7500))
         await self.page.mouse.wheel(0, random.randint(300, 700))
-        await self.page.wait_for_timeout(random.randint(1500, 3500))
+        await self.page.wait_for_timeout(random.randint(1500, 3000))
 
     async def post_comment(self, video_id, text):
-        """Komen lewat kolom input asli. Tunggu input muncul, screenshot kalau gagal."""
+        """Komen lewat kolom input asli, langsung skip jika komentar dinonaktifkan."""
         try:
+            # Cek cepat apakah pembuat video mematikan kolom komentar
+            disabled_notice = self.page.locator(
+                'text=/Comments are turned off|Komentar dinonaktifkan|komentar dimatikan/i'
+            ).first
+            if await disabled_notice.count() > 0:
+                logger.info(f"⏭️ Skip video {video_id}: kolom komentar dinonaktifkan pembuat video")
+                return False
+
             box = self.page.locator(
                 'div[contenteditable="true"][data-e2e="comment-input"], '
                 'div[contenteditable="true"][role="textbox"], '
                 'div[contenteditable="true"][data-e2e="comment-input-box"]'
             ).first
+
             try:
-                await box.wait_for(state="visible", timeout=20000)
+                await box.wait_for(state="visible", timeout=12000)
             except Exception:
-                # kolom input nggak muncul — screenshot buat bukti apa halamannya
+                # Cek ulang notice komentar mati setelah halaman selesai render
+                if await disabled_notice.count() > 0:
+                    logger.info(f"⏭️ Skip video {video_id}: kolom komentar dinonaktifkan")
+                    return False
+
                 shot = f"debug_fail_{video_id}.png"
                 try:
                     await self.page.screenshot(path=shot)
@@ -223,13 +286,15 @@ class TikTokStealth:
                     f"(URL sekarang: {self.page.url}) — screenshot: {shot}"
                 )
                 return False
-            await box.click(timeout=10000)
-            await self.page.wait_for_timeout(random.randint(400, 900))
-            await box.press_sequentially(text, delay=random.randint(40, 110))
-            await self.page.wait_for_timeout(random.randint(600, 1400))
+
+            await box.click(timeout=8000)
+            await self.page.wait_for_timeout(random.randint(400, 800))
+            await box.press_sequentially(text, delay=random.randint(40, 100))
+            await self.page.wait_for_timeout(random.randint(600, 1200))
+
             btn = self.page.locator('button[data-e2e="comment-post-button"]').first
             await btn.click(timeout=8000)
-            await self.page.wait_for_timeout(random.randint(1500, 3000))
+            await self.page.wait_for_timeout(random.randint(1500, 2500))
             logger.info(f"💬 Komen terkirim di video {video_id}")
             return True
         except Exception as e:
