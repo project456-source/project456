@@ -428,27 +428,27 @@ class TikTokStealth:
                 logger.warning(f"🧩 DEBUG DOM error: {e}")
             return False
 
-       cap_bytes = await captcha_el.screenshot()
-       slider_box = await slider_el.bounding_box()
-       cap_box = await captcha_el.bounding_box()
-       if not slider_box or not cap_box:
-           logger.warning("🧩 DEBUG: bounding box kosong")
-           return False
+        cap_bytes = await captcha_el.screenshot()
+        slider_box = await slider_el.bounding_box()
+        cap_box = await captcha_el.bounding_box()
+        if not slider_box or not cap_box:
+            logger.warning("🧩 DEBUG: bounding box kosong")
+            return False
 
-       track = slider_el
-       track_w = None
-       for _ in range(6): 
-           parent = await track.evaluate_handle("e => e.parentElement")
-           el = parent.as_element()
-           box = await el.bounding_box() if el else None
-           if not box:
-               break
-           if box["width"] >= slider_box["width"] + 20:
-               track_w = box["width"]
-               logger.info(f"🧩 DEBUG: track ketemu w={track_w}")
-               break
-           track = el
-            
+        track_w = None
+        track = slider_el
+        for _ in range(6):
+            parent = await track.evaluate_handle("e => e.parentElement")
+            el = parent.as_element()
+            box = await el.bounding_box() if el else None
+            if not box:
+                break
+            if box["width"] >= slider_box["width"] + 20:
+                track_w = box["width"]
+                logger.info(f"🧩 DEBUG: track ketemu w={track_w}")
+                break
+            track = el
+
         track_w = None
         try:
             tb = await slider_el.evaluate("el => { const r = el.parentElement.getBoundingClientRect(); return {x: r.x, width: r.width}; }")
