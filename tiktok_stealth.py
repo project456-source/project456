@@ -390,16 +390,33 @@ class TikTokStealth:
             return False
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
         h, w = gray.shape
-        edges = cv2.Canny(gray, 100, 200)
+        edges = cv2.Canny(gray, 80, 180)
 
-        piece_region = edges[:, :int(w * 0.30)]
-        search_x0 = int(w * 0.35)
+        # Deteksi piece dari kolom vertikal kosong (piece dipotong dari background)
+        col_density = edges.sum(axis=0) / 255.0
+        threshold = col_density.max() * 0.15
+        empty_cols = np.where(col_density < threshold)[0]
+        if len(empty_cols) < 3:
+            return False
+        # Cari gap terbesar (area piece)
+        gaps = np.split(empty_cols, np.where(np.diff(empty_cols) > 1)[0] + 1)
+        piece_gap = max(gaps, key=len)
+        piece_x = int(piece_gap[0])
+        piece_w = int(piece_gap[-1] - piece_gap[0])
+        if piece_w < 10:
+            return False
+
+        # Template matching: cari slot yang cocok dengan piece
+        piece_region = edges[:, piece_x:piece_x + piece_w]
+        search_x0 = piece_x + piece_w + int(w * 0.05)
+        if search_x0 >= w - piece_w:
+            return False
         search_region = edges[:, search_x0:]
         res = cv2.matchTemplate(search_region, piece_region, cv2.TM_CCOEFF_NORMED)
         _minv, maxv, _minl, maxl = cv2.minMaxLoc(res)
-        if maxv < 0.35:
+        if maxv < 0.20:  # threshold dilonggarkan
             return False
-        notch_x = search_x0 + maxl[1] + piece_region.shape[1] // 2
+        notch_x = search_x0 + maxl[1] + piece_w // 2
 
         scale = cap_box["width"] / w
         target_x = cap_box["x"] + notch_x * scale
@@ -423,14 +440,21 @@ class TikTokStealth:
             await page.mouse.move(x, y)
             await asyncio.sleep(random.uniform(0.004, 0.018))
         await asyncio.sleep(random.uniform(0.12, 0.30))
-        for i in range(1, random.randint(4, 7) + 1):
-            t = i / 6
+        for i in range(random.randint(4, 7)):
+            t = (i + 1) / 6
             await page.mouse.move(start_x + drag_dx + overshoot * (1 - t),
                                   start_y + random.uniform(-1.0, 1.0))
             await asyncio.sleep(random.uniform(0.02, 0.05))
         await asyncio.sleep(random.uniform(0.10, 0.35))
         await page.mouse.up()
         await asyncio.sleep(random.uniform(1.0, 2.0))
+        # Verifikasi: kalau captcha masih ada, drag-nya meleset
+        still_there = await self._first_visible(page, (
+            '[data-e2e="captcha_container"]', '[class*="captcha"] [class*="container"]',
+            '[class*="verify-image"]'))
+        if still_there is not None:
+            logger.warning("🧩 Drag selesai tapi captcha masih ada — meleset")
+            return False
         return True
 
     # ---------- varian 2: putar gambar sampai tegak ----------
