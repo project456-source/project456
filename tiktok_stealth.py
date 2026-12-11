@@ -489,8 +489,6 @@ class TikTokStealth:
         target_x = cap_box["x"] + slot_x * scale
         start_x = slider_box["x"] + slider_box["width"] / 2
         start_y = slider_box["y"] + slider_box["height"] / 2
-                drag_dx = min(delta * random.uniform(1.0, 1.1),
-                      (track_w or 300) - slider_box["width"])
         if track_w:
             drag_dx = (slot_x / w) * track_w
         else:
@@ -590,6 +588,8 @@ class TikTokStealth:
             return False
         start_x = slider_box["x"] + slider_box["width"] / 2
         start_y = slider_box["y"] + slider_box["height"] / 2
+        drag_dx = min(delta * random.uniform(1.0, 1.1),
+                      (track_w or 300) - slider_box["width"])
         drag_dx = delta * random.uniform(1.0, 1.1)  # 1 px ≈ 1°, plus sedikit lebih
 
         await page.mouse.move(start_x, start_y)
