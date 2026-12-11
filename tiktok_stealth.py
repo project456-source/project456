@@ -428,12 +428,26 @@ class TikTokStealth:
                 logger.warning(f"🧩 DEBUG DOM error: {e}")
             return False
 
-        cap_bytes = await captcha_el.screenshot()
-        slider_box = await slider_el.bounding_box()
-        cap_box = await captcha_el.bounding_box()
-        if not slider_box or not cap_box:
-            logger.warning("🧩 DEBUG: bounding box kosong")
-            return False
+       cap_bytes = await captcha_el.screenshot()
+       slider_box = await slider_el.bounding_box()
+       cap_box = await captcha_el.bounding_box()
+       if not slider_box or not cap_box:
+           logger.warning("🧩 DEBUG: bounding box kosong")
+           return False
+
+       track = slider_el
+       track_w = None
+       for _ in range(6): 
+           parent = await track.evaluate_handle("e => e.parentElement")
+           el = parent.as_element()
+           box = await el.bounding_box() if el else None
+           if not box:
+               break
+           if box["width"] >= slider_box["width"] + 20:
+               track_w = box["width"]
+               logger.info(f"🧩 DEBUG: track ketemu w={track_w}")
+               break
+           track = el
             
         track_w = None
         try:
@@ -467,11 +481,13 @@ class TikTokStealth:
         slot_gap = max(gaps, key=len)
         slot_x = int((slot_gap[0] + slot_gap[-1]) / 2)
         slot_w = int(slot_gap[-1] - slot_gap[0])
-        logger.info(f"🧩 DEBUG: slot_x={slot_x} slot_w={slot_w} baseline={baseline:.0f}")
-        # Guard: kalau "lubang" lebar banget (>18% lebar) atau nggak kotak, itu latar rotate
-        if slot_w > w * 0.18 or slot_w < 20:
-            logger.warning(f"🧩 DEBUG: slot nggak wajar ({slot_w}/{w}px) — mungkin rotate, nyerah")
+        img_w = img.size["width"] if isinstance(img.size, dict) else img.size[0]
+        logger.info(f"🧩 DEBUG: slot_x={slot_x} slot_w={slot_w} baseline={baseline} img_w={img_w}")
+
+        if slot_w > img_w * 0.18 or slot_w < 20:
+            logger.warning(f"🧩 Slide dilewati: lebar slot {slot_w} tak masuk akal (img_w={img_w})")
             return False
+
          
         if slot_gap[0] < w * 0.1 or slot_gap[-1] > w * 0.9:
             logger.warning(f"🧩 DEBUG: slot di tepi ({slot_gap[0]}..{slot_gap[-1]}) — mungkin rotate, nyerah")
@@ -565,6 +581,10 @@ class TikTokStealth:
         if img is None:
             return False
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+
+        side = min(gray.shape[:2])
+        cy, cx = gray.shape[0] // 2, gray.shape[1] // 2
+        gray = gray[cy - side // 2:cy + side // 2, cx - side // 2:cx + side // 2]
 
         # Cari sudut paling "tajam" — gambar tegak punya edge paling kuat
         ch, cw = gray.shape
