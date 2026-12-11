@@ -345,7 +345,7 @@ class TikTokStealth:
                     return True
                 logger.warning(f"🧩 Solver {kind} meleset (percobaan {attempt})")
             except Exception as e:
-                logger.warning(f"🧩 Solver error: {e}")
+                logger.warning(f"🧩 Solver error: {type(e).__name__}: {e!r}")
             await _aio.sleep(random.uniform(1.5, 3.0))
         logger.warning("🧩 Captcha: gagal semua percobaan")
         return False
@@ -557,16 +557,18 @@ class TikTokStealth:
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
 
         # Cari sudut paling "tajam" — gambar tegak punya edge paling kuat
+        ch, cw = gray.shape
+        center = (cw / 2, ch / 2)
         best_angle, best_score = 0, -1
         for angle in range(0, 360, 5):
-            rot = np.rot90(gray, k=angle // 90) if angle % 90 == 0 else \
-                cv2.rotate(gray, {90: cv2.ROTATE_90_CLOCKWISE,
-                                  180: cv2.ROTATE_180,
-                                  270: cv2.ROTATE_90_COUNTERCLOCKWISE}[angle])
+            m = cv2.getRotationMatrix2D(center, angle, 1.0)
+            rot = cv2.warpAffine(gray, m, (cw, ch), flags=cv2.INTER_NEAREST,
+                                 borderMode=cv2.BORDER_REPLICATE)
             score = cv2.Laplacian(rot, cv2.CV_64F).var()
             if score > best_score:
                 best_score, best_angle = score, angle
-        delta = best_angle % 90  # TikTok biasanya kelipatan 90°
+        delta = best_angle  # derajat yang perlu diputar, 0–355
+        logger.info(f"🧩 DEBUG rotate: best_angle={best_angle} delta={delta:.0f}")
 
         # Drag slider memutar: asumsikan 100 px geser ≈ 90° (kalibrasi dari lebar slider)
         slider_el = await self._first_visible(page, (
