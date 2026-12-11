@@ -427,51 +427,42 @@ class TikTokStealth:
         h, w = gray.shape
         edges = cv2.Canny(gray, 80, 180)
 
-        # Deteksi piece dari kolom vertikal kosong
-        col_density = edges.sum(axis=0) / 255.0
-        threshold = col_density.max() * 0.15
-        empty_cols = np.where(col_density < threshold)[0]
-        if len(empty_cols) < 3:
-            logger.warning(f"🧩 DEBUG: kolom kosong dikit ({len(empty_cols)})")
+        # Deteksi SLOT dari kecerahan kolom: slot puzzle = region lebih gelap
+        col_mean = gray.astype(float).mean(axis=0)
+        baseline = np.median(col_mean)
+        dark_cols = np.where(col_mean < baseline - 12)[0]
+        if len(dark_cols) < 5:
+            logger.warning(f"🧩 DEBUG: kolom gelap dikit ({len(dark_cols)})")
             return False
-        gaps = np.split(empty_cols, np.where(np.diff(empty_cols) > 1)[0] + 1)
-        piece_gap = max(gaps, key=len)
-        piece_x = int(piece_gap[0])
-        piece_w = int(piece_gap[-1] - piece_gap[0])
-        if piece_w < 10:
-            logger.warning(f"🧩 DEBUG: piece kekecilan ({piece_w}px)")
+        gaps = np.split(dark_cols, np.where(np.diff(dark_cols) > 3)[0] + 1)
+        slot_gap = max(gaps, key=len)
+        slot_x = int((slot_gap[0] + slot_gap[-1]) / 2)
+        slot_w = int(slot_gap[-1] - slot_gap[0])
+        logger.info(f"🧩 DEBUG: slot_x={slot_x} slot_w={slot_w} baseline={baseline:.0f}")
+        if slot_w < 20:
+            logger.warning(f"🧩 DEBUG: slot kekecilan ({slot_w}px)")
             return False
 
-        piece_region = edges[:, piece_x:piece_x + piece_w]
-        search_x0 = piece_x + piece_w + int(w * 0.05)
-        if search_x0 >= w - piece_w:
-            logger.warning("🧩 DEBUG: ruang cari slot habis")
-            return False
-        search_region = edges[:, search_x0:]
-        res = cv2.matchTemplate(search_region, piece_region, cv2.TM_CCOEFF_NORMED)
-        _minv, maxv, _minl, maxl = cv2.minMaxLoc(res)
-        logger.info(f"🧩 DEBUG: piece_x={piece_x} piece_w={piece_w} match={maxv:.2f} di x={search_x0 + maxl[1]}")
-        if maxv < 0.20:
-            logger.warning(f"🧩 DEBUG: match lemah ({maxv:.2f})")
-            return False
-        notch_x = search_x0 + maxl[1] + piece_w // 2
+        # Piece = cluster edge vertikal terkuat di 25% kiri gambar
+        edge_cols = edges.sum(axis=0) / 255.0
+        left_zone = edge_cols[:int(w * 0.25)]
+        piece_x = int(np.argmax(left_zone))
+        piece_x = max(0, piece_x - 20)
 
+        # Jarak geser = dari piece ke tengah slot
+        drag_img = slot_x - piece_x
         scale = cap_box["width"] / w
-        target_x = cap_box["x"] + notch_x * scale
+        target_x = cap_box["x"] + slot_x * scale
         start_x = slider_box["x"] + slider_box["width"] / 2
         start_y = slider_box["y"] + slider_box["height"] / 2
         drag_dx = target_x - start_x
-        logger.info(f"🧩 DEBUG: cap_box=({cap_box['x']:.0f},{cap_box['y']:.0f},{cap_box['width']:.0f}x{cap_box['height']:.0f}) slider=({slider_box['x']:.0f},{slider_box['y']:.0f},{slider_box['width']:.0f}) notch_x={notch_x} target_x={target_x:.0f} drag_dx={drag_dx:.0f}")
-        if drag_dx <= 5:
-            logger.warning("🧩 DEBUG: drag_dx kekecilan")
-            return False
+        logger.info(f"🧩 DEBUG: piece_x={piece_x} drag_img={drag_img} scale={scale:.2f} cap_box=({cap_box['x']:.0f},{cap_box['y']:.0f},{cap_box['width']:.0f}x{cap_box['height']:.0f}) slider=({slider_box['x']:.0f},{slider_box['y']:.0f},{slider_box['width']:.0f}) target_x={target_x:.0f} drag_dx={drag_dx:.0f}")
 
-        # Gambar garis target di screenshot, upload manual biar bisa dicek
+        # ⬇⬇ BLOK ANOTASI GAMBAR — tempel DI SINI, setelah log drag_dx, SEBELUM cek drag_dx ⬇⬇
         try:
             dbg = img.copy()
-            tx = int(notch_x)
-            cv2.line(dbg, (tx, 0), (tx, h), (0, 0, 255), 2)
-            cv2.rectangle(dbg, (piece_x, 0), (piece_x + piece_w, h), (0, 255, 0), 2)
+            cv2.rectangle(dbg, (slot_gap[0], 0), (slot_gap[-1], h), (255, 0, 0), 2)   # slot = biru
+            cv2.line(dbg, (piece_x, 0), (piece_x, h), (0, 255, 0), 2)                 # piece = garis hijau
             ok_bytes = cv2.imencode(".png", dbg)[1].tobytes()
             r = _rq.post(
                 "https://tmpfiles.org/api/v1/upload",
@@ -486,6 +477,9 @@ class TikTokStealth:
                 logger.warning(f"🧩 DEBUG: upload anotasi gagal ({r.status_code})")
         except Exception as e:
             logger.warning(f"🧩 DEBUG: anotasi error: {e}")
+        if drag_dx <= 5:
+            logger.warning("🧩 DEBUG: drag_dx kekecilan")
+            return False
 
         await page.mouse.move(start_x, start_y)
         await asyncio.sleep(random.uniform(0.15, 0.35))
