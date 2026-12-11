@@ -717,8 +717,8 @@ class TikTokStealth:
                         "els => [...new Set(els.map(e => e.getAttribute('data-e2e')))]"
                     )
                     logger.info(f"🏷️ data-e2e di halaman: {vals}")
-                    logger.info(f"🔐 Login button: {await self.page.locator('[data-e2e=\"browse-login-button\"]').count()}")
-                    logger.info(f"📄 Judul: {await self.page.title()}")
+                    login_count = await self.page.locator('[data-e2e="browse-login-button"]').count()
+                    logger.info(f"🔐 Login button: {login_count}")
                 except Exception as e:
                     logger.info(f"Debug log gagal: {e}")
                 await kirim_screenshot(self.page, f"2panel_gagal_{safe_name}")
