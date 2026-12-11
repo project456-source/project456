@@ -377,44 +377,50 @@ class TikTokStealth:
             '[data-e2e="captcha-slider"]', '[class*="slider"]',
             '[class*="slide-verify-slider"]', '[class*="btn"][class*="slide"]'))
         if captcha_el is None or slider_el is None:
+            logger.warning(f"🧩 DEBUG: captcha_el={captcha_el is not None}, slider_el={slider_el is not None}")
             return False
 
         cap_bytes = await captcha_el.screenshot()
         slider_box = await slider_el.bounding_box()
         cap_box = await captcha_el.bounding_box()
         if not slider_box or not cap_box:
+            logger.warning("🧩 DEBUG: bounding box kosong")
             return False
 
         img = cv2.imdecode(np.frombuffer(cap_bytes, np.uint8), cv2.IMREAD_COLOR)
         if img is None:
+            logger.warning("🧩 DEBUG: decode gambar gagal")
             return False
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
         h, w = gray.shape
         edges = cv2.Canny(gray, 80, 180)
 
-        # Deteksi piece dari kolom vertikal kosong (piece dipotong dari background)
+        # Deteksi piece dari kolom vertikal kosong
         col_density = edges.sum(axis=0) / 255.0
         threshold = col_density.max() * 0.15
         empty_cols = np.where(col_density < threshold)[0]
         if len(empty_cols) < 3:
+            logger.warning(f"🧩 DEBUG: kolom kosong dikit ({len(empty_cols)})")
             return False
-        # Cari gap terbesar (area piece)
         gaps = np.split(empty_cols, np.where(np.diff(empty_cols) > 1)[0] + 1)
         piece_gap = max(gaps, key=len)
         piece_x = int(piece_gap[0])
         piece_w = int(piece_gap[-1] - piece_gap[0])
         if piece_w < 10:
+            logger.warning(f"🧩 DEBUG: piece kekecilan ({piece_w}px)")
             return False
 
-        # Template matching: cari slot yang cocok dengan piece
         piece_region = edges[:, piece_x:piece_x + piece_w]
         search_x0 = piece_x + piece_w + int(w * 0.05)
         if search_x0 >= w - piece_w:
+            logger.warning("🧩 DEBUG: ruang cari slot habis")
             return False
         search_region = edges[:, search_x0:]
         res = cv2.matchTemplate(search_region, piece_region, cv2.TM_CCOEFF_NORMED)
         _minv, maxv, _minl, maxl = cv2.minMaxLoc(res)
-        if maxv < 0.20:  # threshold dilonggarkan
+        logger.info(f"🧩 DEBUG: piece_x={piece_x} piece_w={piece_w} match={maxv:.2f} di x={search_x0 + maxl[1]}")
+        if maxv < 0.20:
+            logger.warning(f"🧩 DEBUG: match lemah ({maxv:.2f})")
             return False
         notch_x = search_x0 + maxl[1] + piece_w // 2
 
@@ -423,8 +429,31 @@ class TikTokStealth:
         start_x = slider_box["x"] + slider_box["width"] / 2
         start_y = slider_box["y"] + slider_box["height"] / 2
         drag_dx = target_x - start_x
+        logger.info(f"🧩 DEBUG: cap_box=({cap_box['x']:.0f},{cap_box['y']:.0f},{cap_box['width']:.0f}x{cap_box['height']:.0f}) slider=({slider_box['x']:.0f},{slider_box['y']:.0f},{slider_box['width']:.0f}) notch_x={notch_x} target_x={target_x:.0f} drag_dx={drag_dx:.0f}")
         if drag_dx <= 5:
+            logger.warning("🧩 DEBUG: drag_dx kekecilan")
             return False
+
+        # Gambar garis target di screenshot, upload manual biar bisa dicek
+        try:
+            dbg = img.copy()
+            tx = int(notch_x)
+            cv2.line(dbg, (tx, 0), (tx, h), (0, 0, 255), 2)
+            cv2.rectangle(dbg, (piece_x, 0), (piece_x + piece_w, h), (0, 255, 0), 2)
+            ok_bytes = cv2.imencode(".png", dbg)[1].tobytes()
+            r = _rq.post(
+                "https://tmpfiles.org/api/v1/upload",
+                files={"file": ("dbg_slide_target.png", ok_bytes, "image/png")},
+                timeout=30,
+            )
+            if '"url"' in r.text:
+                link = r.text.split('"url":"')[1].split('"')[0]
+                link = link.replace("tmpfiles.org/", "tmpfiles.org/dl/")
+                logger.info(f"📸 dbg_slide_target: {link}")
+            else:
+                logger.warning(f"🧩 DEBUG: upload anotasi gagal ({r.status_code})")
+        except Exception as e:
+            logger.warning(f"🧩 DEBUG: anotasi error: {e}")
 
         await page.mouse.move(start_x, start_y)
         await asyncio.sleep(random.uniform(0.15, 0.35))
@@ -448,7 +477,7 @@ class TikTokStealth:
         await asyncio.sleep(random.uniform(0.10, 0.35))
         await page.mouse.up()
         await asyncio.sleep(random.uniform(1.0, 2.0))
-        # Verifikasi: kalau captcha masih ada, drag-nya meleset
+
         still_there = await self._first_visible(page, (
             '[data-e2e="captcha_container"]', '[class*="captcha"] [class*="container"]',
             '[class*="verify-image"]'))
