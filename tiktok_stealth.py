@@ -448,11 +448,13 @@ class TikTokStealth:
 
         img = cv2.imdecode(np.frombuffer(cap_bytes, np.uint8), cv2.IMREAD_COLOR)
         if img is None:
-            logger.warning("🧩 DEBUG: decode gambar gagal")
             return False
+        # Buang latar hitam di tepi — ambil kuadrat tengah
+        ih, iw = img.shape[:2]
+        side = min(ih, iw)
+        y0, x0 = (ih - side) // 2, (iw - side) // 2
+        img = img[y0:y0 + side, x0:x0 + side]
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-        h, w = gray.shape
-        edges = cv2.Canny(gray, 80, 180)
 
         # Deteksi SLOT dari kecerahan kolom: slot puzzle = region lebih gelap
         col_mean = gray.astype(float).mean(axis=0)
@@ -487,6 +489,8 @@ class TikTokStealth:
         target_x = cap_box["x"] + slot_x * scale
         start_x = slider_box["x"] + slider_box["width"] / 2
         start_y = slider_box["y"] + slider_box["height"] / 2
+                drag_dx = min(delta * random.uniform(1.0, 1.1),
+                      (track_w or 300) - slider_box["width"])
         if track_w:
             drag_dx = (slot_x / w) * track_w
         else:
