@@ -419,15 +419,16 @@ class TikTokStealth:
             logger.warning("🧩 DEBUG: bounding box kosong")
             return False
             
-        track_el = await self._first_visible(page, (
-            '[class*="slider"] [class*="track"]', '[class*="drag"]',
-            '[class*="slide"] [class*="bar"]'))
         track_w = None
-        if track_el:
-            tb = await track_el.bounding_box()
-            if tb:
+        try:
+            tb = await slider_el.evaluate("el => { const r = el.parentElement.getBoundingClientRect(); return {x: r.x, width: r.width}; }")
+            if tb and tb["width"] > slider_box["width"]:
                 track_w = tb["width"]
                 logger.info(f"🧩 DEBUG: track_w={track_w:.0f} track_x={tb['x']:.0f}")
+            else:
+                logger.warning(f"🧩 DEBUG: parent slider bukan track (w={tb['width'] if tb else '?'})")
+        except Exception as e:
+            logger.warning(f"🧩 DEBUG: cari track error: {e}")
 
         img = cv2.imdecode(np.frombuffer(cap_bytes, np.uint8), cv2.IMREAD_COLOR)
         if img is None:
