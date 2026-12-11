@@ -416,6 +416,15 @@ class TikTokStealth:
         slider_box = await slider_el.bounding_box()
         cap_box = await captcha_el.bounding_box()
         if not slider_box or not cap_box:
+        track_el = await self._first_visible(page, (
+            '[class*="slider"] [class*="track"]', '[class*="drag"]',
+            '[class*="slide"] [class*="bar"]'))
+        track_w = None
+        if track_el:
+            tb = await track_el.bounding_box()
+            if tb:
+                track_w = tb["width"]
+                logger.info(f"🧩 DEBUG: track_w={track_w:.0f} track_x={tb['x']:.0f}")
             logger.warning("🧩 DEBUG: bounding box kosong")
             return False
 
@@ -455,7 +464,10 @@ class TikTokStealth:
         target_x = cap_box["x"] + slot_x * scale
         start_x = slider_box["x"] + slider_box["width"] / 2
         start_y = slider_box["y"] + slider_box["height"] / 2
-        drag_dx = target_x - start_x
+        if track_w:
+            drag_dx = (slot_x / w) * track_w
+        else:
+            drag_dx = target_x - start_x
         logger.info(f"🧩 DEBUG: piece_x={piece_x} drag_img={drag_img} scale={scale:.2f} cap_box=({cap_box['x']:.0f},{cap_box['y']:.0f},{cap_box['width']:.0f}x{cap_box['height']:.0f}) slider=({slider_box['x']:.0f},{slider_box['y']:.0f},{slider_box['width']:.0f}) target_x={target_x:.0f} drag_dx={drag_dx:.0f}")
 
         # ⬇⬇ BLOK ANOTASI GAMBAR — tempel DI SINI, setelah log drag_dx, SEBELUM cek drag_dx ⬇⬇
