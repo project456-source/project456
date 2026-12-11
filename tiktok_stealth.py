@@ -316,17 +316,24 @@ class TikTokStealth:
     # ==================== CAPTCHA SOLVER ALL-IN (lokal, OpenCV) ====================
 
     async def solve_captcha(self, page, max_retry=3):
-        """Deteksi varian captcha → solve. True = berhasil, False = nyerah."""
+        """Coba slide & rotate bergiliran. True = berhasil, False = nyerah."""
         import asyncio as _aio
-        try:
-            rot = await self._first_visible(page, (
-                '[class*="rotate"]', '[class*="dial"]', '[class*="turn"]',
-                '[data-e2e*="rotate"]'))
-            if rot is not None:
-                logger.info("🧩 Varian captcha: rotate")
-                return await self._solve_rotate(page)
-        except Exception:
-            pass
+        order = ["slide", "rotate", "slide", "rotate", "slide", "rotate"]
+        for i, kind in enumerate(order[: max_retry * 2]):
+            try:
+                logger.info(f"🧩 Coba solver {kind} (percobaan {i + 1})")
+                ok = await (self._solve_slide(page) if kind == "slide"
+                            else self._solve_rotate(page))
+                if ok:
+                    logger.info(f"🧩 Captcha solved ({kind})")
+                    return True
+                logger.warning(f"🧩 Solver {kind} meleset")
+            except Exception as e:
+                logger.warning(f"🧩 Solver error: {type(e).__name__}: {e!r}")
+            await _aio.sleep(random.uniform(1.5, 3.0))
+        logger.warning("🧩 Captcha: gagal semua percobaan")
+        return False
+            
         for attempt in range(1, max_retry + 1):
             try:
                 kind = await self._detect_captcha_kind(page)
@@ -459,8 +466,9 @@ class TikTokStealth:
         slot_x = int((slot_gap[0] + slot_gap[-1]) / 2)
         slot_w = int(slot_gap[-1] - slot_gap[0])
         logger.info(f"🧩 DEBUG: slot_x={slot_x} slot_w={slot_w} baseline={baseline:.0f}")
-        if slot_w < 20:
-            logger.warning(f"🧩 DEBUG: slot kekecilan ({slot_w}px)")
+        # Guard: kalau "lubang" lebar banget (>18% lebar) atau nggak kotak, itu latar rotate
+        if slot_w > w * 0.18 or slot_w < 20:
+            logger.warning(f"🧩 DEBUG: slot nggak wajar ({slot_w}/{w}px) — mungkin rotate, nyerah")
             return False
          
         if slot_gap[0] < w * 0.1 or slot_gap[-1] > w * 0.9:
