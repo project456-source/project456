@@ -37,9 +37,12 @@ class BotScheduler:
     def is_active_now(self):
         now = datetime.now(WIB)
         cur = now.hour * 60 + now.minute
-        return any(s <= cur < e for s, e in self.windows)
+        return any((s <= cur < e) if s < e else (cur >= s or cur < e)
+                   for s, e in self.windows)
 
     async def wait_until_next_window(self):
+        if self.is_active_now():
+            return datetime.now(WIB)
         """Tidur sampai window berikutnya mulai. Return datetime mulai (WIB)."""
         while True:
             now = datetime.now(WIB)
@@ -58,6 +61,9 @@ class BotScheduler:
         now = datetime.now(WIB)
         cur = now.hour * 60 + now.minute
         for s, e in self.windows:
-            if s <= cur < e:
-                return (e - cur) * 60
+            if s < e:
+                if s <= cur < e:
+                    return (e - cur) * 60
+            elif cur >= s or cur < e:
+                return ((e + 1440 - cur) if cur >= s else (e - cur)) * 60
         return 0
