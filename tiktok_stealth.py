@@ -416,6 +416,9 @@ class TikTokStealth:
         slider_box = await slider_el.bounding_box()
         cap_box = await captcha_el.bounding_box()
         if not slider_box or not cap_box:
+            logger.warning("🧩 DEBUG: bounding box kosong")
+            return False
+            
         track_el = await self._first_visible(page, (
             '[class*="slider"] [class*="track"]', '[class*="drag"]',
             '[class*="slide"] [class*="bar"]'))
@@ -425,8 +428,6 @@ class TikTokStealth:
             if tb:
                 track_w = tb["width"]
                 logger.info(f"🧩 DEBUG: track_w={track_w:.0f} track_x={tb['x']:.0f}")
-            logger.warning("🧩 DEBUG: bounding box kosong")
-            return False
 
         img = cv2.imdecode(np.frombuffer(cap_bytes, np.uint8), cv2.IMREAD_COLOR)
         if img is None:
