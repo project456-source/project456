@@ -369,15 +369,47 @@ class TikTokStealth:
     async def _solve_slide(self, page):
         import cv2
         import numpy as np
+        # Cari elemen captcha & slider dengan selector lebar
+        captcha_el = None
+        for sel in [
+            "#captcha_container", "#captcha-verify-img",
+            "[class*='captcha'] img", "[class*='verify'] img",
+            "img[src*='captcha']", "img[src*='verify']",
+            "[class*='slide']", "[class*='drag']",
+        ]:
+            try:
+                captcha_el = await page.query_selector(sel)
+                if captcha_el:
+                    logger.info(f"🧩 DEBUG: captcha ketemu via {sel}")
+                    break
+            except Exception:
+                continue
 
-        captcha_el = await self._first_visible(page, (
-            '[data-e2e="captcha_container"]', '[class*="captcha"] [class*="container"]',
-            '[class*="verify-image"]', '[class*="captcha"]'))
-        slider_el = await self._first_visible(page, (
-            '[data-e2e="captcha-slider"]', '[class*="slider"]',
-            '[class*="slide-verify-slider"]', '[class*="btn"][class*="slide"]'))
-        if captcha_el is None or slider_el is None:
-            logger.warning(f"🧩 DEBUG: captcha_el={captcha_el is not None}, slider_el={slider_el is not None}")
+        slider_el = None
+        for sel in [
+            "[class*='slider']", "[class*='drag']", "[class*='handle']",
+            "[class*='btn']", "[class*='slide']",
+            "div[style*='cursor']", "img[draggable]",
+        ]:
+            try:
+                slider_el = await page.query_selector(sel)
+                if slider_el:
+                    logger.info(f"🧩 DEBUG: slider ketemu via {sel}")
+                    break
+            except Exception:
+                continue
+
+        # Kalau masih nggak ketemu, dump struktur DOM captcha biar kelihatan
+        if not slider_el:
+            try:
+                dom = await page.evaluate("""() => {
+                    const c = document.querySelector("#captcha_container, [class*='captcha'], [class*='verify']");
+                    if (!c) return "TIDAK ADA ELEMEN CAPTCHA DI DOM";
+                    return c.outerHTML.slice(0, 1500);
+                }""")
+                logger.warning(f"🧩 DEBUG DOM captcha: {dom}")
+            except Exception as e:
+                logger.warning(f"🧩 DEBUG DOM error: {e}")
             return False
 
         cap_bytes = await captcha_el.screenshot()
