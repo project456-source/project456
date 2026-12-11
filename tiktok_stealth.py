@@ -318,6 +318,15 @@ class TikTokStealth:
     async def solve_captcha(self, page, max_retry=3):
         """Deteksi varian captcha → solve. True = berhasil, False = nyerah."""
         import asyncio as _aio
+        try:
+            rot = await self._first_visible(page, (
+                '[class*="rotate"]', '[class*="dial"]', '[class*="turn"]',
+                '[data-e2e*="rotate"]'))
+            if rot is not None:
+                logger.info("🧩 Varian captcha: rotate")
+                return await self._solve_rotate(page)
+        except Exception:
+            pass
         for attempt in range(1, max_retry + 1):
             try:
                 kind = await self._detect_captcha_kind(page)
@@ -452,6 +461,10 @@ class TikTokStealth:
         logger.info(f"🧩 DEBUG: slot_x={slot_x} slot_w={slot_w} baseline={baseline:.0f}")
         if slot_w < 20:
             logger.warning(f"🧩 DEBUG: slot kekecilan ({slot_w}px)")
+            return False
+         
+        if slot_gap[0] < w * 0.1 or slot_gap[-1] > w * 0.9:
+            logger.warning(f"🧩 DEBUG: slot di tepi ({slot_gap[0]}..{slot_gap[-1]}) — mungkin rotate, nyerah")
             return False
 
         # Piece = cluster edge vertikal terkuat di 25% kiri gambar
