@@ -333,30 +333,7 @@ class TikTokStealth:
             await _aio.sleep(random.uniform(1.5, 3.0))
         logger.warning("🧩 Captcha: gagal semua percobaan")
         return False
-            
-        for attempt in range(1, max_retry + 1):
-            try:
-                kind = await self._detect_captcha_kind(page)
-                logger.info(f"🧩 Varian captcha: {kind} (percobaan {attempt})")
-                if kind == "slide":
-                    ok = await self._solve_slide(page)
-                elif kind == "rotate":
-                    ok = await self._solve_rotate(page)
-                elif kind == "pick":
-                    ok = await self._solve_pick(page)
-                else:
-                    logger.warning("🧩 Varian captcha nggak kenalan — nyerah")
-                    return False
-                if ok:
-                    logger.info(f"🧩 Captcha solved ({kind}, percobaan {attempt})")
-                    return True
-                logger.warning(f"🧩 Solver {kind} meleset (percobaan {attempt})")
-            except Exception as e:
-                logger.warning(f"🧩 Solver error: {type(e).__name__}: {e!r}")
-            await _aio.sleep(random.uniform(1.5, 3.0))
-        logger.warning("🧩 Captcha: gagal semua percobaan")
-        return False
-
+                
     async def _detect_captcha_kind(self, page):
         """Tebak varian dari struktur DOM. Return: slide / rotate / pick / unknown."""
         html = ""
@@ -381,7 +358,7 @@ class TikTokStealth:
         return "unknown"
 
     # ---------- varian 1: geser puzzle piece ----------
-
+    
     async def _solve_slide(self, page):
         import cv2
         import numpy as np
@@ -415,7 +392,6 @@ class TikTokStealth:
             except Exception:
                 continue
 
-        # Kalau masih nggak ketemu, dump struktur DOM captcha biar kelihatan
         if not slider_el:
             try:
                 dom = await page.evaluate("""() => {
@@ -435,6 +411,7 @@ class TikTokStealth:
             logger.warning("🧩 DEBUG: bounding box kosong")
             return False
 
+        # Cari track slider: naik parent sampai lebarnya masuk akal
         track_w = None
         track = slider_el
         for _ in range(6):
@@ -449,26 +426,19 @@ class TikTokStealth:
                 break
             track = el
 
-        track_w = None
-        try:
-            tb = await slider_el.evaluate("el => { const r = el.parentElement.getBoundingClientRect(); return {x: r.x, width: r.width}; }")
-            if tb and tb["width"] > slider_box["width"]:
-                track_w = tb["width"]
-                logger.info(f"🧩 DEBUG: track_w={track_w:.0f} track_x={tb['x']:.0f}")
-            else:
-                logger.warning(f"🧩 DEBUG: parent slider bukan track (w={tb['width'] if tb else '?'})")
-        except Exception as e:
-            logger.warning(f"🧩 DEBUG: cari track error: {e}")
-
         img = cv2.imdecode(np.frombuffer(cap_bytes, np.uint8), cv2.IMREAD_COLOR)
         if img is None:
+            logger.warning("🧩 DEBUG: decode gambar gagal")
             return False
+
         # Buang latar hitam di tepi — ambil kuadrat tengah
         ih, iw = img.shape[:2]
         side = min(ih, iw)
         y0, x0 = (ih - side) // 2, (iw - side) // 2
         img = img[y0:y0 + side, x0:x0 + side]
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        h, w = gray.shape
+        edges = cv2.Canny(gray, 80, 180)
 
         # Deteksi SLOT dari kecerahan kolom: slot puzzle = region lebih gelap
         col_mean = gray.astype(float).mean(axis=0)
@@ -481,16 +451,11 @@ class TikTokStealth:
         slot_gap = max(gaps, key=len)
         slot_x = int((slot_gap[0] + slot_gap[-1]) / 2)
         slot_w = int(slot_gap[-1] - slot_gap[0])
-        img_w = img.size["width"] if isinstance(img.size, dict) else img.size[0]
-        logger.info(f"🧩 DEBUG: slot_x={slot_x} slot_w={slot_w} baseline={baseline} img_w={img_w}")
+        logger.info(f"🧩 DEBUG: slot_x={slot_x} slot_w={slot_w} baseline={baseline:.0f} img_w={w}")
 
-        if slot_w > img_w * 0.18 or slot_w < 20:
-            logger.warning(f"🧩 Slide dilewati: lebar slot {slot_w} tak masuk akal (img_w={img_w})")
-            return False
-
-         
-        if slot_gap[0] < w * 0.1 or slot_gap[-1] > w * 0.9:
-            logger.warning(f"🧩 DEBUG: slot di tepi ({slot_gap[0]}..{slot_gap[-1]}) — mungkin rotate, nyerah")
+        # Guard berbasis LEBAR (bukan posisi tepi)
+        if slot_w > w * 0.18 or slot_w < 20:
+            logger.warning(f"🧩 Slide dilewati: lebar slot {slot_w} tak masuk akal (img_w={w})")
             return False
 
         # Piece = cluster edge vertikal terkuat di 25% kiri gambar
@@ -499,7 +464,7 @@ class TikTokStealth:
         piece_x = int(np.argmax(left_zone))
         piece_x = max(0, piece_x - 20)
 
-        # Jarak geser = dari piece ke tengah slot
+        # Jarak geser
         drag_img = slot_x - piece_x
         scale = cap_box["width"] / w
         target_x = cap_box["x"] + slot_x * scale
@@ -509,13 +474,13 @@ class TikTokStealth:
             drag_dx = (slot_x / w) * track_w
         else:
             drag_dx = target_x - start_x
-        logger.info(f"🧩 DEBUG: piece_x={piece_x} drag_img={drag_img} scale={scale:.2f} cap_box=({cap_box['x']:.0f},{cap_box['y']:.0f},{cap_box['width']:.0f}x{cap_box['height']:.0f}) slider=({slider_box['x']:.0f},{slider_box['y']:.0f},{slider_box['width']:.0f}) target_x={target_x:.0f} drag_dx={drag_dx:.0f}")
+        logger.info(f"🧩 DEBUG: piece_x={piece_x} drag_img={drag_img} scale={scale:.2f} track_w={track_w} drag_dx={drag_dx:.0f}")
 
-        # ⬇⬇ BLOK ANOTASI GAMBAR — tempel DI SINI, setelah log drag_dx, SEBELUM cek drag_dx ⬇⬇
+        # Anotasi gambar debug
         try:
             dbg = img.copy()
-            cv2.rectangle(dbg, (slot_gap[0], 0), (slot_gap[-1], h), (255, 0, 0), 2)   # slot = biru
-            cv2.line(dbg, (piece_x, 0), (piece_x, h), (0, 255, 0), 2)                 # piece = garis hijau
+            cv2.rectangle(dbg, (slot_gap[0], 0), (slot_gap[-1], h), (255, 0, 0), 2)
+            cv2.line(dbg, (piece_x, 0), (piece_x, h), (0, 255, 0), 2)
             ok_bytes = cv2.imencode(".png", dbg)[1].tobytes()
             r = _rq.post(
                 "https://tmpfiles.org/api/v1/upload",
@@ -530,6 +495,7 @@ class TikTokStealth:
                 logger.warning(f"🧩 DEBUG: upload anotasi gagal ({r.status_code})")
         except Exception as e:
             logger.warning(f"🧩 DEBUG: anotasi error: {e}")
+
         if drag_dx <= 5:
             logger.warning("🧩 DEBUG: drag_dx kekecilan")
             return False
@@ -582,6 +548,7 @@ class TikTokStealth:
             return False
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
 
+        # Crop kuadrat tengah — buang latar hitam di tepi
         side = min(gray.shape[:2])
         cy, cx = gray.shape[0] // 2, gray.shape[1] // 2
         gray = gray[cy - side // 2:cy + side // 2, cx - side // 2:cx + side // 2]
@@ -597,20 +564,33 @@ class TikTokStealth:
             score = cv2.Laplacian(rot, cv2.CV_64F).var()
             if score > best_score:
                 best_score, best_angle = score, angle
-        delta = best_angle  # derajat yang perlu diputar, 0–355
-        logger.info(f"🧩 DEBUG rotate: best_angle={best_angle} delta={delta:.0f}")
+        delta = best_angle
+        logger.info(f"🧩 DEBUG rotate: best_angle={best_angle} delta={delta}")
 
-        # Drag slider memutar: asumsikan 100 px geser ≈ 90° (kalibrasi dari lebar slider)
         slider_el = await self._first_visible(page, (
             '[data-e2e="captcha-slider"]', '[class*="slider"]', '[class*="rotate"]'))
         slider_box = await slider_el.bounding_box() if slider_el else None
         if not slider_box:
             return False
+
+        # Track slider (buat batas geser) — kalau nggak ketemu, fallback 300
+        track_w = None
+        track = slider_el
+        for _ in range(6):
+            parent = await track.evaluate_handle("e => e.parentElement")
+            el = parent.as_element()
+            box = await el.bounding_box() if el else None
+            if not box:
+                break
+            if box["width"] >= slider_box["width"] + 20:
+                track_w = box["width"]
+                break
+            track = el
+
         start_x = slider_box["x"] + slider_box["width"] / 2
         start_y = slider_box["y"] + slider_box["height"] / 2
-        drag_dx = min(delta * random.uniform(1.0, 1.1),
-                      (track_w or 300) - slider_box["width"])
-        drag_dx = delta * random.uniform(1.0, 1.1)  # 1 px ≈ 1°, plus sedikit lebih
+        max_dx = max((track_w or 300) - slider_box["width"], 50)
+        drag_dx = min(delta * random.uniform(1.0, 1.1), max_dx)
 
         await page.mouse.move(start_x, start_y)
         await asyncio.sleep(random.uniform(0.15, 0.30))
