@@ -462,14 +462,19 @@ class TikTokStealth:
         edge_cols = edges.sum(axis=0) / 255.0
         left_zone = edge_cols[:int(w * 0.25)]
         piece_x = int(np.argmax(left_zone))
-        piece_x = max(0, piece_x - 20)
+        piece_x = max(0, piece_x)
 
         # Jarak geser
         drag_img = slot_x - piece_x
         scale = cap_box["width"] / w
-        target_x = cap_box["x"] + slot_x * scale
         start_x = slider_box["x"] + slider_box["width"] / 2
         start_y = slider_box["y"] + slider_box["height"] / 2
+
+        # Geser = jarak gambar × rasio track/gambar
+        ratio = (track_w or 300) / w
+        drag_dx = max(20, min(drag_img * ratio, (track_w or 300) - slider_box["width"]))
+        logger.info(f"🧩 DEBUG: drag_img={drag_img} ratio={ratio:.2f} drag_dx={drag_dx:.0f}")
+
         if track_w:
             drag_dx = (slot_x / w) * track_w
         else:
@@ -536,12 +541,23 @@ class TikTokStealth:
     async def _solve_rotate(self, page):
         import cv2
         import numpy as np
+        import time
 
         captcha_el = await self._first_visible(page, (
             '[data-e2e="captcha_container"]', '[class*="captcha"] [class*="container"]',
             '[class*="verify-image"]', '[class*="captcha"]'))
         if captcha_el is None:
             return False
+        try:
+            cap_bytes = await captcha_el.screenshot()
+        except Exception:
+            await asyncio.sleep(0.5)
+            captcha_el = await self._first_visible(page, (
+                '[data-e2e="captcha_container"]', '[class*="captcha"] [class*="container"]',
+                '[class*="verify-image"]', '[class*="captcha"]'))
+            if captcha_el is None:
+                return False
+            cap_bytes = await captcha_el.screenshot()
             
         cap_bytes = await captcha_el.screenshot()
         logger.info(f"🧩 DEBUG rotate: cap_bytes={len(cap_bytes)} box={await captcha_el.bounding_box()}")
