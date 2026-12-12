@@ -454,7 +454,7 @@ class TikTokStealth:
         logger.info(f"🧩 DEBUG: slot_x={slot_x} slot_w={slot_w} baseline={baseline:.0f} img_w={w}")
 
         # Guard berbasis LEBAR (bukan posisi tepi)
-        if slot_w > w * 0.18 or slot_w < 20:
+        if slot_w > w * 0.18 or slot_w < 6:
             logger.warning(f"🧩 Slide dilewati: lebar slot {slot_w} tak masuk akal (img_w={w})")
             return False
 
@@ -542,7 +542,11 @@ class TikTokStealth:
             '[class*="verify-image"]', '[class*="captcha"]'))
         if captcha_el is None:
             return False
+            
         cap_bytes = await captcha_el.screenshot()
+        logger.info(f"🧩 DEBUG rotate: cap_bytes={len(cap_bytes)} box={await captcha_el.bounding_box()}")
+        open(f"/tmp/dbg_rotate_{int(time.time())}.png", "wb").write(cap_bytes)
+
         img = cv2.imdecode(np.frombuffer(cap_bytes, np.uint8), cv2.IMREAD_COLOR)
         if img is None:
             return False
@@ -552,6 +556,7 @@ class TikTokStealth:
         side = min(gray.shape[:2])
         cy, cx = gray.shape[0] // 2, gray.shape[1] // 2
         gray = gray[cy - side // 2:cy + side // 2, cx - side // 2:cx + side // 2]
+        cv2.imwrite(f"/tmp/dbg_rotate_crop_{int(time.time())}.png", gray)
 
         # Cari sudut paling "tajam" — gambar tegak punya edge paling kuat
         ch, cw = gray.shape
