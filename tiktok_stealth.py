@@ -454,7 +454,7 @@ class TikTokStealth:
         logger.info(f"🧩 DEBUG: slot_x={slot_x} slot_w={slot_w} baseline={baseline:.0f} img_w={w}")
 
         # Guard berbasis LEBAR (bukan posisi tepi)
-        if slot_w > w * 0.18 or slot_w < 6:
+        if slot_w < 6 or slot_w > w * 0.5:
             logger.warning(f"🧩 Slide dilewati: lebar slot {slot_w} tak masuk akal (img_w={w})")
             return False
 
