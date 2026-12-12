@@ -475,12 +475,6 @@ class TikTokStealth:
         drag_dx = max(20, min(drag_img * ratio, (track_w or 300) - slider_box["width"]))
         logger.info(f"🧩 DEBUG: drag_img={drag_img} ratio={ratio:.2f} drag_dx={drag_dx:.0f}")
 
-        if track_w:
-            drag_dx = (slot_x / w) * track_w
-        else:
-            drag_dx = target_x - start_x
-        logger.info(f"🧩 DEBUG: piece_x={piece_x} drag_img={drag_img} scale={scale:.2f} track_w={track_w} drag_dx={drag_dx:.0f}")
-
         # Anotasi gambar debug
         try:
             dbg = img.copy()
