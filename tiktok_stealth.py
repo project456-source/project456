@@ -869,6 +869,9 @@ class TikTokStealth:
             # 6) Verifikasi JUJUR: reload, buka panel lagi, cari TEKS komentar.
             await self.page.reload(wait_until='domcontentloaded', timeout=45000)
             await self.page.wait_for_timeout(random.randint(2500, 4000))
+            await page.wait_for_timeout(2500)
+            await page.mouse.wheel(0, 600)
+            await page.wait_for_timeout(1500)
             # Buka panel komentar lagi
             for attempt in range(3):
                 icons = self.page.locator('[data-e2e="comment-icon"]')
