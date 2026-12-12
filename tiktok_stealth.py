@@ -867,10 +867,9 @@ class TikTokStealth:
             await kirim_screenshot(self.page, f"3submit_{safe_name}")
 
             # 6) Verifikasi JUJUR: reload, buka panel lagi, cari TEKS komentar.
-            #    JANGAN cari self.username — bot login sebagai username itu, jadi
-            #    namanya muncul di kotak input/avatar/panel mana-mana (selalu "ketemu").
             await self.page.reload(wait_until='domcontentloaded', timeout=45000)
             await self.page.wait_for_timeout(random.randint(2500, 4000))
+            # Buka panel komentar lagi
             for attempt in range(3):
                 icons = self.page.locator('[data-e2e="comment-icon"]')
                 for i in range(await icons.count()):
@@ -880,15 +879,32 @@ class TikTokStealth:
                     except Exception:
                         pass
                 await self.page.wait_for_timeout(2000)
-                body = await self.page.content()
-                if text[:30] in body:
-                    logger.info(f"✅✅ Komentar TERLIHAT di panel — teks komentar ketemu, pasti nempel")
-                    return True
-                try:
-                    await self.page.mouse.wheel(0, 3000)
-                except Exception:
-                    pass
+
+            # Tunggu komentar beneran ke-render (skeleton ilang), jangan cuma reload terus cek
+            for _ in range(10):
                 await self.page.wait_for_timeout(1500)
+                real = await self.page.evaluate("""
+                    () => {
+                        const els = document.querySelectorAll('[data-e2e="comment-video-root"] [class*="comment"]');
+                        for (const el of els) {
+                            const t = (el.innerText || '').trim();
+                            if (t.length > 2 && !el.querySelector('[class*="skeleton"]')) return true;
+                        }
+                        return false;
+                    }
+                """)
+                if real:
+                    break
+
+            body = await self.page.content()
+            if text[:30] in body:
+                logger.info(f"✅✅ Komentar TERLIHAT di panel — teks komentar ketemu, pasti nempel")
+                return True
+            try:
+                await self.page.mouse.wheel(0, 3000)
+            except Exception:
+                pass
+            await self.page.wait_for_timeout(1500)
 
             # Gagal: log isi panel buat liat pesan error TikTok
             logger.warning(f"⚠️ Komentar NGGAK ketemu setelah reload — post gagal atau shadow-hide")
